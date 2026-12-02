@@ -11,9 +11,10 @@ import {
   isWorkFilesGcsEnabled,
   openWorkFileReadStream,
   uploadWorkFileBytes,
+  workFileObjectExists,
 } from "@/lib/workFilesStorage";
 import {
-  deleteWorkIssueFile,
+  fetchWorkIssueFileForDownload,
   insertWorkIssueFile,
 } from "@/lib/workIssuesQueries";
 import { WORK_FILE_MAX_BYTES, WORK_FILE_MAX_LABEL } from "@/lib/workTypes";
@@ -106,7 +107,6 @@ export async function beginSignedWorkFileUpload(input: {
   fileName: string;
   mimeType: string;
   byteSize: number;
-  uploadedByAppUserId: string;
 }): Promise<
   | { mode: "legacy" }
   | {
@@ -124,6 +124,9 @@ export async function beginSignedWorkFileUpload(input: {
     return { mode: "legacy" };
   }
 
+  // Do not insert a DB row yet — only after the client PUT lands in GCS
+  // (see confirmSignedWorkFileUpload). Insert-before-PUT left orphan rows
+  // that show in Files but 404/503 on open when the PUT never completed.
   const fileId = randomUUID();
   const contentType = input.mimeType || "application/octet-stream";
   const storageKey = buildWorkFileStorageKey(
@@ -131,16 +134,6 @@ export async function beginSignedWorkFileUpload(input: {
     fileId,
     input.fileName
   );
-  await insertWorkIssueFile({
-    id: fileId,
-    issueId: input.issueId,
-    fileName: input.fileName,
-    mimeType: contentType,
-    byteSize: input.byteSize,
-    content: null,
-    storageKey,
-    uploadedByAppUserId: input.uploadedByAppUserId,
-  });
   try {
     const uploadUrl = await createWorkFileSignedUploadUrl({
       storageKey,
@@ -150,14 +143,65 @@ export async function beginSignedWorkFileUpload(input: {
     return { mode: "signed", fileId, uploadUrl, contentType };
   } catch (error) {
     // Local user ADC often cannot mint V4 signed URLs (needs SA signBlob).
-    // Roll back the pending row and let the client use FormData → server put.
-    await deleteWorkIssueFile(input.issueId, fileId);
-    await deleteWorkFileObject(storageKey);
     console.warn(
       "[work-files] signed upload unavailable, falling back to server upload",
       error instanceof Error ? error.message : error
     );
     return { mode: "legacy" };
+  }
+}
+
+/** After a successful client PUT: verify GCS object, then insert the DB row. */
+export async function confirmSignedWorkFileUpload(input: {
+  issueId: string;
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  byteSize: number;
+  uploadedByAppUserId: string;
+}): Promise<void> {
+  if (input.byteSize <= 0) throw new Error("File is empty");
+  if (input.byteSize > WORK_FILE_MAX_BYTES) {
+    throw new Error(workFileTooLargeMessage());
+  }
+  if (!isWorkFilesGcsEnabled()) {
+    throw new Error("Signed upload is not configured");
+  }
+
+  const fileName = input.fileName.trim() || "file";
+  const contentType = input.mimeType || "application/octet-stream";
+  const storageKey = buildWorkFileStorageKey(
+    input.issueId,
+    input.fileId,
+    fileName
+  );
+
+  const existing = await fetchWorkIssueFileForDownload(input.fileId);
+  if (existing) {
+    if (existing.issue_id !== input.issueId) {
+      throw new Error("File not found");
+    }
+    return;
+  }
+
+  if (!(await workFileObjectExists(storageKey))) {
+    throw new Error("Upload incomplete — file missing in storage");
+  }
+
+  try {
+    await insertWorkIssueFile({
+      id: input.fileId,
+      issueId: input.issueId,
+      fileName,
+      mimeType: contentType,
+      byteSize: input.byteSize,
+      content: null,
+      storageKey,
+      uploadedByAppUserId: input.uploadedByAppUserId,
+    });
+  } catch (error) {
+    await deleteWorkFileObject(storageKey);
+    throw error;
   }
 }
 

@@ -116,28 +116,30 @@ export function guessMimeFromNameAndBytes(
   return declared || "application/octet-stream";
 }
 
-/** Collect candidate clipboard files (any file item). Caller may sniff videos. */
+/**
+ * Collect candidate clipboard files (any file item). Caller may sniff videos.
+ *
+ * Snipping Tool / Win+Shift+S often expose the same blob via both `items` and
+ * `files` with different name/type/lastModified — dedupe on size only and
+ * prefer a real MIME over empty/octet-stream.
+ */
 export function collectClipboardFiles(data: DataTransfer | null): File[] {
   if (!data) return [];
   const out: File[] = [];
-  // Snipping Tool often exposes the same blob via both `items` and `files`
-  // with different name/type — dedupe on size + lastModified (+ prefer typed).
-  const byIdentity = new Map<string, File>();
+  const bySize = new Map<number, File>();
   const add = (file: File) => {
-    const key = `${file.size}:${file.lastModified}`;
-    const existing = byIdentity.get(key);
+    const existing = bySize.get(file.size);
     if (!existing) {
-      byIdentity.set(key, file);
+      bySize.set(file.size, file);
       return;
     }
-    // Prefer the entry that already has a usable MIME over application/octet-stream / empty.
     const existingType = (existing.type || "").toLowerCase();
     const nextType = (file.type || "").toLowerCase();
     const existingWeak =
       !existingType || existingType === "application/octet-stream";
     const nextStrong = Boolean(nextType) && nextType !== "application/octet-stream";
     if (existingWeak && nextStrong) {
-      byIdentity.set(key, file);
+      bySize.set(file.size, file);
     }
   };
   if (data.items?.length) {
@@ -150,8 +152,49 @@ export function collectClipboardFiles(data: DataTransfer | null): File[] {
   if (data.files?.length) {
     for (const file of Array.from(data.files)) add(file);
   }
-  for (const file of byIdentity.values()) out.push(file);
+  for (const file of bySize.values()) out.push(file);
   return out;
+}
+
+/** Keep first file per byte size (clipboard often duplicates the same blob). */
+export function uniqueClipboardFilesBySize(files: File[]): File[] {
+  return files.filter((file, index, all) => {
+    const first = all.findIndex((other) => other.size === file.size);
+    return first === index;
+  });
+}
+
+function looksGenericClipboardFileName(name: string): boolean {
+  const n = (name || "").trim().toLowerCase();
+  return (
+    !n ||
+    n === "blob" ||
+    n.startsWith("image") ||
+    n.startsWith("paste-") ||
+    n.startsWith("screenshot")
+  );
+}
+
+/**
+ * Ctrl+V of a screenshot often yields multiple representations (PNG + DIB,
+ * items + files) with different sizes. For anonymous clipboard images, keep a
+ * single best file (prefer PNG, then largest). Real named files are kept as-is.
+ */
+export function collapseClipboardImageDuplicates(files: File[]): File[] {
+  const unique = uniqueClipboardFilesBySize(files);
+  if (unique.length <= 1) return unique;
+  if (!unique.every((file) => looksGenericClipboardFileName(file.name))) {
+    return unique;
+  }
+  const png = unique.filter(
+    (file) =>
+      file.type.toLowerCase() === "image/png" ||
+      /\.png$/i.test(file.name)
+  );
+  const pool = png.length > 0 ? png : unique;
+  return [
+    pool.reduce((best, file) => (file.size > best.size ? file : best)),
+  ];
 }
 
 /** Collect image/video files from a paste/drop DataTransfer (items + files). */

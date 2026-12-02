@@ -39,8 +39,10 @@ import {
   workFileImageHref,
 } from "@/lib/workInlineImages";
 import {
+  collapseClipboardImageDuplicates,
   collectClipboardFiles,
   collectClipboardMediaFilesAsync,
+  uniqueClipboardFilesBySize,
   extractVideoPosterJpegOrFallback,
   imageBlobToJpegPoster,
   isImageFile,
@@ -794,6 +796,8 @@ export function WorkIssueDrawer({
   const issueDescriptionRef = useRef(issue.description);
   issueDescriptionRef.current = issue.description;
   const issueFilesRef = useRef(issue.files);
+  /** File ids added optimistically after upload confirm; keep across stale refreshes. */
+  const pendingLocalFileIdsRef = useRef(new Set<string>());
 
   function clearThumbs(thumbs: InlinePasteThumb[]) {
     for (const thumb of thumbs) {
@@ -819,6 +823,7 @@ export function WorkIssueDrawer({
   }
 
   function patchLocalFiles(added: WorkFile[]) {
+    for (const row of added) pendingLocalFileIdsRef.current.add(row.id);
     const next = [
       ...added,
       ...issueFilesRef.current.filter(
@@ -830,7 +835,23 @@ export function WorkIssueDrawer({
   }
 
   useEffect(() => {
-    issueFilesRef.current = issue.files;
+    const serverIds = new Set(issue.files.map((file) => file.id));
+    for (const id of [...pendingLocalFileIdsRef.current]) {
+      if (serverIds.has(id)) pendingLocalFileIdsRef.current.delete(id);
+    }
+    const pendingOnly = issueFilesRef.current.filter(
+      (file) =>
+        pendingLocalFileIdsRef.current.has(file.id) && !serverIds.has(file.id)
+    );
+    const next = [...pendingOnly, ...issue.files];
+    issueFilesRef.current = next;
+    // Preserve optimistic rows across a stale refresh; avoid looping when equal.
+    if (
+      pendingOnly.length > 0 &&
+      next.length !== issue.files.length
+    ) {
+      onIssuePatch({ files: next });
+    }
   }, [issue.files]);
 
   useEffect(() => {
@@ -1318,17 +1339,17 @@ export function WorkIssueDrawer({
       body: file,
     });
     if (!put.ok) {
-      await deleteWorkIssueFileAction(board.id, issue.id, began.fileId);
       return {
         ok: false,
         error: `Upload failed (${put.status})`,
       };
     }
-    const confirmed = await confirmWorkFileUploadAction(
-      board.id,
-      issue.id,
-      began.fileId
-    );
+    const confirmed = await confirmWorkFileUploadAction(board.id, issue.id, {
+      id: began.fileId,
+      name: file.name,
+      type: began.contentType,
+      size: file.size,
+    });
     if (!confirmed.ok) {
       return { ok: false, error: confirmed.error };
     }
@@ -1338,6 +1359,7 @@ export function WorkIssueDrawer({
   function removeLocalFiles(fileIds: string[]) {
     if (fileIds.length === 0) return;
     const remove = new Set(fileIds);
+    for (const id of fileIds) pendingLocalFileIdsRef.current.delete(id);
     const next = issueFilesRef.current.filter((file) => !remove.has(file.id));
     issueFilesRef.current = next;
     onIssuePatch({ files: next });
@@ -1530,15 +1552,9 @@ export function WorkIssueDrawer({
           (await imageBlobToJpegPoster(clipboardStill)) ?? clipboardStill;
       }
 
-      // One recording paste can yield duplicate video blobs (items + files).
-      const uniqueVideos = videos.filter((video, index, all) => {
-        const first = all.findIndex(
-          (other) =>
-            other.size === video.size &&
-            other.lastModified === video.lastModified
-        );
-        return first === index;
-      });
+      // One paste can yield duplicate blobs (items + files, differing lastModified/size).
+      const uniqueVideos = uniqueClipboardFilesBySize(videos);
+      const uniqueImages = collapseClipboardImageDuplicates(images);
 
       if (zone === "description" || zone === "comment") {
         for (const video of uniqueVideos) {
@@ -1573,9 +1589,9 @@ export function WorkIssueDrawer({
         uploadFile(video, { posterBlob: stillBlob });
       }
       // Outside description/comment, also accept pasted images.
-      for (const image of images) {
+      for (const image of uniqueImages) {
         // Skip the still we already used as a video poster (avoid duplicate).
-        if (videos.length > 0 && image === clipboardStill) continue;
+        if (uniqueVideos.length > 0 && image === clipboardStill) continue;
         uploadFile(image);
       }
     })();

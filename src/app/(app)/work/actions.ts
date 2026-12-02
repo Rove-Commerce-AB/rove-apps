@@ -1090,8 +1090,7 @@ export async function beginWorkFileUploadAction(
     if (started.mode === "legacy") {
       return { ok: true, mode: "legacy" };
     }
-    // Don't revalidate yet — pending GCS rows would make the Files/thumbs
-    // UI flicker (and double video previews) before the client PUT finishes.
+    // DB row is inserted only on confirm (after GCS PUT), so no revalidate here.
     return { ok: true, ...started };
   } catch (error) {
     return fail(error);
@@ -1101,10 +1100,10 @@ export async function beginWorkFileUploadAction(
 export async function confirmWorkFileUploadAction(
   boardId: string,
   issueId: string,
-  fileId: string
+  file: { id: string; name: string; type: string; size: number }
 ): Promise<Ok | Err> {
   try {
-    await confirmIssueFileUpload(boardId, issueId, fileId);
+    await confirmIssueFileUpload(boardId, issueId, file);
     revalidateBoard(boardId, issueId);
     return { ok: true };
   } catch (error) {

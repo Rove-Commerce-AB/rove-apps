@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireVisibleWorkBoard } from "@/lib/workBoards";
 import { buildContentDisposition } from "@/lib/workFileHttp";
 import { resolveWorkFileReadStream } from "@/lib/workFilesPersist";
+import { workFileObjectExists } from "@/lib/workFilesStorage";
 import { fetchWorkIssueFileForDownload } from "@/lib/workIssuesQueries";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +58,11 @@ export async function GET(
   }
 
   try {
+    // Check GCS before opening a stream — otherwise a missing object fails
+    // after headers are sent and Cloud Run surfaces it as 502/503.
+    if (file.storage_key && !(await workFileObjectExists(file.storage_key))) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
     const body = resolveWorkFileReadStream(file);
     if (body.kind === "buffer") {
       return new NextResponse(new Uint8Array(body.buffer), { headers });

@@ -16,7 +16,6 @@ import {
 import {
   addWorkIssueAssignee,
   deleteWorkIssueFile,
-  fetchWorkIssueFileForDownload,
   fetchWorkIssueNotifyMeta,
   fetchWorkIssueAssigneeAppUserIds,
   fetchWorkIssueDescription,
@@ -93,6 +92,7 @@ import {
 import { guessMimeFromNameAndBytes } from "@/lib/workMedia";
 import {
   beginSignedWorkFileUpload,
+  confirmSignedWorkFileUpload,
   deleteWorkFileStorage,
   persistWorkIssueFileBytes,
   workFileTooLargeMessage,
@@ -1308,29 +1308,33 @@ export async function beginIssueFileUpload(
       contentType: string;
     }
 > {
-  const { actor } = await requireBoardAccess(boardId);
+  await requireBoardAccess(boardId);
   const fileName = file.name.trim() || "file";
   return beginSignedWorkFileUpload({
     issueId,
     fileName,
     mimeType: file.type || "application/octet-stream",
     byteSize: file.size,
-    uploadedByAppUserId: actor.id,
   });
 }
 
-/** After a successful signed PUT — write the activity event. */
+/** After a successful signed PUT — verify GCS, insert row, write activity. */
 export async function confirmIssueFileUpload(
   boardId: string,
   issueId: string,
-  fileId: string
+  file: { id: string; name: string; type: string; size: number }
 ): Promise<void> {
   const { actor } = await requireBoardAccess(boardId);
-  const file = await fetchWorkIssueFileForDownload(fileId);
-  if (!file || file.issue_id !== issueId) {
-    throw new Error("File not found");
-  }
-  await logEvent(issueId, actor.id, "file", `uploaded ${file.file_name}`);
+  const fileName = file.name.trim() || "file";
+  await confirmSignedWorkFileUpload({
+    issueId,
+    fileId: file.id,
+    fileName,
+    mimeType: file.type || "application/octet-stream",
+    byteSize: file.size,
+    uploadedByAppUserId: actor.id,
+  });
+  await logEvent(issueId, actor.id, "file", `uploaded ${fileName}`);
 }
 
 export async function removeIssueFile(
