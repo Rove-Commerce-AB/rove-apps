@@ -42,6 +42,7 @@ import type {
   WorkBoardView,
   WorkIssueType,
   WorkPerson,
+  WorkRelease,
   WorkSprint,
 } from "@/lib/workTypes";
 import { workSprintLabel } from "@/lib/workSprintLabel";
@@ -74,6 +75,8 @@ import {
   setWorkProjectEstimateUnitAction,
   setWorkProjectFixedPriceEnabledAction,
   setWorkProjectRequiresCustomerApproverAction,
+  setWorkProjectAllowAssigneesAction,
+  setWorkProjectPromptOnAssignAction,
   hideDoneIssuesFromBoardAction,
   unhideHiddenIssuesFromBoardAction,
   setWorkProjectPreferredViewAction,
@@ -83,6 +86,12 @@ import {
   updateWorkIssueOwnerAction,
   updateWorkIssueTypeAction,
   addWorkIssueRelationAction,
+  createWorkReleaseAction,
+  updateWorkReleaseAction,
+  generateWorkReleaseNotesAction,
+  shipWorkReleaseAction,
+  deleteWorkReleaseAction,
+  setWorkIssueReleaseAction,
 } from "../../actions";
 import {
   isIssueBlocked,
@@ -154,6 +163,11 @@ import { WorkCardEstimate } from "./WorkCardEstimate";
 import { WorkScopeApproveButton } from "./WorkScopeApproveButton";
 import { WorkScopeUnlockBanner } from "./WorkScopeUnlockBanner";
 import { WorkScopeApproverBanner } from "./WorkScopeApproverBanner";
+import {
+  WorkReleasePicker,
+  WORK_BOARD_ISSUE_DRAG_MIME,
+  WORK_RELEASE_DROP_STRIP,
+} from "./WorkReleasePicker";
 import { WorkSprintPicker } from "./WorkSprintPicker";
 import { WorkSprintView } from "./WorkSprintView";
 import { WorkTimelineView } from "./WorkTimelineView";
@@ -323,6 +337,7 @@ export function WorkBoardPageClient({
   const [pending, startTransition] = useTransition();
   const [issues, setIssues] = useState(board.issues);
   const [sprints, setSprints] = useState<WorkSprint[]>(board.sprints);
+  const [releases, setReleases] = useState<WorkRelease[]>(board.releases);
   const [boardMode, setBoardMode] = useState<BoardMode>(initialView);
   const [search, setSearch] = useState("");
   const [ownerFilterIds, setOwnerFilterIds] = useState<string[]>([]);
@@ -332,11 +347,13 @@ export function WorkBoardPageClient({
     WorkBoardPriorityFilterId[]
   >([]);
   const [sprintFilterIds, setSprintFilterIds] = useState<string[]>([]);
+  const [releaseFilterIds, setReleaseFilterIds] = useState<string[]>([]);
   const [groupBy, setGroupBy] = useState<WorkBoardGroupBy>("none");
   const [components, setComponents] = useState(board.components);
   const [dragOverStatus, setDragOverStatus] = useState<WorkIssueStatus | null>(
     null
   );
+  const [boardIssueDragging, setBoardIssueDragging] = useState(false);
   const [issueDropBefore, setIssueDropBefore] = useState<{
     status: WorkIssueStatus;
     beforeIssueId: string | null;
@@ -367,6 +384,8 @@ export function WorkBoardPageClient({
   const dragGhostRef = useRef<WorkCardDragGhost | null>(null);
   const dragSourceRef = useRef<HTMLElement | null>(null);
   const dragSourceStatusRef = useRef<WorkIssueStatus | null>(null);
+  /** Drop on release chip handled absorb; finishDrag should not bounce back. */
+  const releaseDropHandledRef = useRef(false);
   const skipCardClickRef = useRef(false);
   const dropTargetRef = useRef<{
     issueId: string;
@@ -461,6 +480,8 @@ export function WorkBoardPageClient({
   const [requiresCustomerApprover, setRequiresCustomerApprover] = useState(
     board.requiresCustomerApprover
   );
+  const [allowAssignees, setAllowAssignees] = useState(board.allowAssignees);
+  const [promptOnAssign, setPromptOnAssign] = useState(board.promptOnAssign);
   const [customerWorkApprovers, setCustomerWorkApprovers] = useState(
     board.customerWorkApprovers
   );
@@ -635,12 +656,24 @@ export function WorkBoardPageClient({
   }, [board.sprints]);
 
   useEffect(() => {
+    setReleases(board.releases);
+  }, [board.releases]);
+
+  useEffect(() => {
     const valid = new Set(sprints.map((sprint) => sprint.id));
     setSprintFilterIds((ids) => {
       const next = ids.filter((id) => valid.has(id));
       return next.length === ids.length ? ids : next;
     });
   }, [sprints]);
+
+  useEffect(() => {
+    const valid = new Set(releases.map((release) => release.id));
+    setReleaseFilterIds((ids) => {
+      const next = ids.filter((id) => valid.has(id));
+      return next.length === ids.length ? ids : next;
+    });
+  }, [releases]);
 
   useEffect(() => {
     setMembers(board.members);
@@ -655,6 +688,8 @@ export function WorkBoardPageClient({
     setEstimateUnit(board.estimateUnit);
     setFixedPriceEnabled(board.fixedPriceEnabled);
     setRequiresCustomerApprover(board.requiresCustomerApprover);
+    setAllowAssignees(board.allowAssignees);
+    setPromptOnAssign(board.promptOnAssign);
     setCustomerWorkApprovers(board.customerWorkApprovers);
     setSizePrices(board.sizePrices);
     setBillingCurrency(board.billingCurrency);
@@ -662,6 +697,8 @@ export function WorkBoardPageClient({
     board.estimateUnit,
     board.fixedPriceEnabled,
     board.requiresCustomerApprover,
+    board.allowAssignees,
+    board.promptOnAssign,
     board.customerWorkApprovers,
     board.sizePrices,
     board.billingCurrency,
@@ -758,6 +795,7 @@ export function WorkBoardPageClient({
         componentIds: componentFilterIds,
         priorityIds: priorityFilterIds,
         sprintIds: sprintFilterIds,
+        releaseIds: releaseFilterIds,
       }),
     [
       issues,
@@ -767,6 +805,7 @@ export function WorkBoardPageClient({
       componentFilterIds,
       priorityFilterIds,
       sprintFilterIds,
+      releaseFilterIds,
     ]
   );
 
@@ -1696,6 +1735,8 @@ export function WorkBoardPageClient({
     const source = dragSourceRef.current;
     const ghost = dragGhostRef.current;
     const issueId = dragIssueIdRef.current;
+    const releaseHandled = releaseDropHandledRef.current;
+    releaseDropHandledRef.current = false;
     dropTargetRef.current = null;
     dragIssueIdRef.current = null;
     dragSourceRef.current = null;
@@ -1704,6 +1745,12 @@ export function WorkBoardPageClient({
     stopDragAutoScroll();
     setDragOverStatus(null);
     setIssueDropBefore(null);
+    setBoardIssueDragging(false);
+
+    if (releaseHandled) {
+      // Ghost absorb + source reveal already started in onAssignIssue.
+      return;
+    }
 
     void (async () => {
       if (target && issueId) {
@@ -1955,34 +2002,191 @@ export function WorkBoardPageClient({
         </div>
       </div>
       {boardMode === "board" ? (
-        <div className="mb-1.5 flex shrink-0 flex-wrap items-center gap-3">
+        <div className="mb-1 flex shrink-0 flex-col gap-1.5">
           {orderedSprints.length > 0 ? (
+            <WorkSprintPicker
+              sprints={orderedSprints}
+              selectedIds={sprintFilterIds}
+              onChange={setSprintFilterIds}
+              multi
+            />
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <div className="min-w-0 flex-1">
-              <WorkSprintPicker
-                sprints={orderedSprints}
-                selectedIds={sprintFilterIds}
-                onChange={setSprintFilterIds}
+              <WorkReleasePicker
+                releases={releases}
+                selectedIds={releaseFilterIds}
+                onChange={setReleaseFilterIds}
                 multi
+                elevateForDrop={boardIssueDragging}
+                getShipStats={(releaseId) => {
+                  const doneIds = new Set(
+                    statuses
+                      .filter((status) => status.isDone)
+                      .map((status) => status.id)
+                  );
+                  const linked = issues.filter(
+                    (issue) => issue.releaseId === releaseId
+                  );
+                  return {
+                    issueCount: linked.length,
+                    openIssueCount: linked.filter(
+                      (issue) => !doneIds.has(issue.status)
+                    ).length,
+                    openPreDeployCount: linked.reduce(
+                      (sum, issue) =>
+                        sum +
+                        issue.preDeployActions.filter(
+                          (action) => !action.isDone
+                        ).length,
+                      0
+                    ),
+                  };
+                }}
+                onCreate={async (input) => {
+                  const result = await createWorkReleaseAction(board.id, input);
+                  if (!result.ok) {
+                    setError(result.error);
+                    return;
+                  }
+                  setReleases((current) => [...current, result.release]);
+                }}
+                onUpdate={async (releaseId, patch) => {
+                  const result = await updateWorkReleaseAction(
+                    board.id,
+                    releaseId,
+                    patch
+                  );
+                  if (!result.ok) {
+                    setError(result.error);
+                    return;
+                  }
+                  setReleases((current) =>
+                    current.map((row) =>
+                      row.id === releaseId ? result.release : row
+                    )
+                  );
+                }}
+                onGenerateNotes={async (releaseId) => {
+                  const result = await generateWorkReleaseNotesAction(
+                    board.id,
+                    releaseId
+                  );
+                  if (!result.ok) {
+                    setError(result.error);
+                    throw new Error(result.error);
+                  }
+                  return { notesMd: result.notesMd };
+                }}
+                onShip={async (releaseId) => {
+                  const result = await shipWorkReleaseAction(
+                    board.id,
+                    releaseId
+                  );
+                  if (!result.ok) {
+                    setError(result.error);
+                    return;
+                  }
+                  setReleases((current) =>
+                    current.map((row) =>
+                      row.id === releaseId ? result.release : row
+                    )
+                  );
+                }}
+                onDelete={async (releaseId) => {
+                  const result = await deleteWorkReleaseAction(
+                    board.id,
+                    releaseId
+                  );
+                  if (!result.ok) {
+                    setError(result.error);
+                    return;
+                  }
+                  setReleases((current) =>
+                    current.filter((row) => row.id !== releaseId)
+                  );
+                  setIssues((current) =>
+                    current.map((issue) =>
+                      issue.releaseId === releaseId
+                        ? { ...issue, releaseId: null }
+                        : issue
+                    )
+                  );
+                }}
+                onAssignIssue={async (releaseId, issueId) => {
+                  // Keep column move from firing; absorb ghost into chip (no bounce).
+                  dropTargetRef.current = null;
+                  setIssueDropBefore(null);
+                  setDragOverStatus(null);
+                  releaseDropHandledRef.current = true;
+
+                  const ghost = dragGhostRef.current;
+                  const source = dragSourceRef.current;
+                  dragGhostRef.current = null;
+                  const chip = document.querySelector<HTMLElement>(
+                    `[data-release-drop="${CSS.escape(releaseId)}"]`
+                  );
+
+                  void (async () => {
+                    try {
+                      if (ghost && chip?.isConnected) {
+                        const rect = chip.getBoundingClientRect();
+                        // Reveal board card while the clone flies into the chip.
+                        if (source?.isConnected) source.style.opacity = "";
+                        await ghost.absorbAt({
+                          x: rect.left + rect.width / 2,
+                          y: rect.top + rect.height / 2,
+                        });
+                      } else if (ghost) {
+                        await ghost.dispose();
+                        if (source?.isConnected) source.style.opacity = "";
+                      } else if (source?.isConnected) {
+                        source.style.opacity = "";
+                      }
+                    } catch {
+                      ghost?.remove();
+                      if (source?.isConnected) source.style.opacity = "";
+                    }
+                  })();
+
+                  const previous = issuesRef.current;
+                  const next = previous.map((issue) =>
+                    issue.id === issueId
+                      ? { ...issue, releaseId }
+                      : issue
+                  );
+                  issuesRef.current = next;
+                  setIssues(next);
+
+                  const result = await setWorkIssueReleaseAction(
+                    board.id,
+                    issueId,
+                    releaseId
+                  );
+                  if (!result.ok) {
+                    issuesRef.current = previous;
+                    setIssues(previous);
+                    setError(result.error);
+                  }
+                }}
               />
             </div>
-          ) : (
-            <span className="min-w-0 flex-1" />
-          )}
-          <div className="ml-auto flex items-center gap-1">
-            <WorkBoardViewControls
-              people={ownerPeople}
-              components={filterComponents}
-              ownerFilterIds={ownerFilterIds}
-              onOwnerFilterChange={setOwnerFilterIds}
-              typeFilterIds={typeFilterIds}
-              onTypeFilterChange={setTypeFilterIds}
-              componentFilterIds={componentFilterIds}
-              onComponentFilterChange={setComponentFilterIds}
-              priorityFilterIds={priorityFilterIds}
-              onPriorityFilterChange={setPriorityFilterIds}
-              groupBy={groupBy}
-              onGroupByChange={setGroupBy}
-            />
+            <div className="ml-auto flex shrink-0 items-center">
+              <WorkBoardViewControls
+                people={ownerPeople}
+                components={filterComponents}
+                ownerFilterIds={ownerFilterIds}
+                onOwnerFilterChange={setOwnerFilterIds}
+                typeFilterIds={typeFilterIds}
+                onTypeFilterChange={setTypeFilterIds}
+                componentFilterIds={componentFilterIds}
+                onComponentFilterChange={setComponentFilterIds}
+                priorityFilterIds={priorityFilterIds}
+                onPriorityFilterChange={setPriorityFilterIds}
+                groupBy={groupBy}
+                onGroupByChange={setGroupBy}
+              />
+            </div>
           </div>
         </div>
       ) : null}
@@ -1995,6 +2199,8 @@ export function WorkBoardPageClient({
             sprints,
             estimateUnit,
             fixedPriceEnabled,
+            allowAssignees,
+            promptOnAssign,
             billingCurrency,
           }}
           issues={issues}
@@ -2581,13 +2787,19 @@ export function WorkBoardPageClient({
                         ) {
                           return;
                         }
+                        event.dataTransfer.setData(
+                          WORK_BOARD_ISSUE_DRAG_MIME,
+                          issue.id
+                        );
                         event.dataTransfer.setData("text/plain", issue.id);
-                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.effectAllowed = "copyMove";
                         dismissCardError(issue.id);
                         dragGhostRef.current?.remove();
                         dragGhostRef.current = startWorkCardDragGhost(event, {
                           rotateDeg: 3,
+                          dodgeSelector: WORK_RELEASE_DROP_STRIP,
                         });
+                        setBoardIssueDragging(true);
                         dragIssueIdRef.current = issue.id;
                         dragSourceStatusRef.current = status;
                         const source = event.currentTarget;
@@ -2614,7 +2826,7 @@ export function WorkBoardPageClient({
                         }, 0);
                       }}
                       data-issue-card
-                      className={`group/card relative cursor-pointer select-none rounded-lg border bg-bg-default p-3 shadow-sm ${
+                      className={`group/card relative cursor-pointer select-none rounded-lg border bg-bg-default p-3 shadow-sm [&_[data-work-relation-handle]]:!cursor-grab ${
                         selectedIssueId === issue.id
                           ? "border-accent-primary"
                           : issue.scopeApproved
@@ -2706,7 +2918,10 @@ export function WorkBoardPageClient({
                             owner={issue.owner}
                             assignees={issue.assignees}
                             people={members}
-                            onSetOwner={(person) => {
+                            ownerOnly={!allowAssignees}
+                            promptOnAssign={promptOnAssign}
+                            currentUserId={board.currentUser?.id ?? null}
+                            onSetOwner={(person, options) => {
                               setIssues((current) => {
                                 const next = current.map((row) =>
                                   row.id === issue.id
@@ -2720,15 +2935,19 @@ export function WorkBoardPageClient({
                                 board.id,
                                 issue.id,
                                 person?.id ?? null,
-                                person?.name ?? ""
+                                person?.name ?? "",
+                                options
                               ).then((result) => {
-                                if (result.ok) return;
+                                if (result.ok) {
+                                  if (options?.note?.trim()) router.refresh();
+                                  return;
+                                }
                                 setError(result.error);
                                 issuesRef.current = board.issues;
                                 setIssues(board.issues);
                               });
                             }}
-                            onAddAssignee={(person) => {
+                            onAddAssignee={(person, options) => {
                               setIssues((current) => {
                                 const next = current.map((row) => {
                                   if (row.id !== issue.id) return row;
@@ -2751,9 +2970,13 @@ export function WorkBoardPageClient({
                                 board.id,
                                 issue.id,
                                 person.id,
-                                person.name
+                                person.name,
+                                options
                               ).then((result) => {
-                                if (result.ok) return;
+                                if (result.ok) {
+                                  if (options?.note?.trim()) router.refresh();
+                                  return;
+                                }
                                 setError(result.error);
                                 issuesRef.current = board.issues;
                                 setIssues(board.issues);
@@ -3161,6 +3384,8 @@ export function WorkBoardPageClient({
         estimateUnit={estimateUnit}
         fixedPriceEnabled={fixedPriceEnabled}
         requiresCustomerApprover={requiresCustomerApprover}
+        allowAssignees={allowAssignees}
+        promptOnAssign={promptOnAssign}
         billingCurrency={billingCurrency}
         showDangerTab={
           !presenting.active && board.viewerRole !== "customer"
@@ -3241,6 +3466,38 @@ export function WorkBoardPageClient({
             return false;
           }
           setRequiresCustomerApprover(result.requiresCustomerApprover);
+          router.refresh();
+          return true;
+        }}
+        onSetAllowAssignees={async (enabled) => {
+          const previous = allowAssignees;
+          setAllowAssignees(enabled);
+          const result = await setWorkProjectAllowAssigneesAction(
+            board.id,
+            enabled
+          );
+          if (!result.ok) {
+            setAllowAssignees(previous);
+            setError(result.error);
+            return false;
+          }
+          setAllowAssignees(result.allowAssignees);
+          router.refresh();
+          return true;
+        }}
+        onSetPromptOnAssign={async (enabled) => {
+          const previous = promptOnAssign;
+          setPromptOnAssign(enabled);
+          const result = await setWorkProjectPromptOnAssignAction(
+            board.id,
+            enabled
+          );
+          if (!result.ok) {
+            setPromptOnAssign(previous);
+            setError(result.error);
+            return false;
+          }
+          setPromptOnAssign(result.promptOnAssign);
           router.refresh();
           return true;
         }}
@@ -3717,9 +3974,13 @@ export function WorkBoardPageClient({
               members,
               components,
               issues,
+              sprints,
+              releases,
               plannerProjectId,
               plannerProjectName,
               estimateUnit,
+              allowAssignees,
+              promptOnAssign,
               billingCurrency,
             }}
             issue={selected}

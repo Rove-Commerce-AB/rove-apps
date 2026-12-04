@@ -112,7 +112,7 @@ export type WorkIssueLookup = { projectId: string; issueId?: string; issueKey?: 
 export type WorkIssueDetails = WorkIssueListItem & Pick<WorkIssue,
   "reporter" | "component" | "requirements" | "definitionOfDone" | "preDeployActions" |
   "references" | "relations" | "files" | "estimateHours" | "estimateSize" | "scopeApproved" |
-  "scopeApprover" | "loggedHours" | "sprintId" | "startDate" | "dueDate"
+  "scopeApprover" | "loggedHours" | "sprintId" | "releaseId" | "startDate" | "dueDate"
 > & { showEstimates: boolean; showReportedTime: boolean };
 
 export type WorkIssueCommentsInput = { projectId: string; issueId: string; limit?: number; cursor?: string };
@@ -139,6 +139,17 @@ export type WorkSprint = {
   endsOn: string;
   status: WorkSprintStatus;
   capacityHours: number | null;
+};
+
+export type WorkReleaseStatus = "planned" | "released";
+
+export type WorkRelease = {
+  id: string;
+  name: string;
+  targetDate: string | null;
+  status: WorkReleaseStatus;
+  releasedAt: string | null;
+  notesMd: string;
 };
 
 export type WorkRequirement = {
@@ -223,6 +234,7 @@ export type WorkIssue = {
   scopeApprover: WorkPerson | null;
   loggedHours: number;
   sprintId: string | null;
+  releaseId: string | null;
   startDate: string | null;
   dueDate: string | null;
   /** Soft-hidden from the board (typically after Done review). */
@@ -254,6 +266,15 @@ export type WorkBoardView = {
    * Work user as approver.
    */
   requiresCustomerApprover: boolean;
+  /**
+   * When false, issues only expose Owner in the UI (assignees stay in DB).
+   */
+  allowAssignees: boolean;
+  /**
+   * When true, setting owner/assignee prompts for an optional message
+   * (posted as a comment; assign notification skipped when a note is sent).
+   */
+  promptOnAssign: boolean;
   /** Customer Work users eligible as scope approvers. */
   customerWorkApprovers: WorkPerson[];
   /** Resolved size → amount (customer + project overrides). Empty when not fixed price. */
@@ -290,6 +311,7 @@ export type WorkBoardView = {
   components: WorkComponent[];
   issues: WorkIssue[];
   sprints: WorkSprint[];
+  releases: WorkRelease[];
 };
 
 export type WorkProjectContext = {

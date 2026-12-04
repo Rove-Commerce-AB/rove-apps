@@ -20,6 +20,10 @@ export type WorkBoardRow = {
   fixed_price_enabled?: boolean;
   /** Present after customer-approver migration; treat missing as false. */
   requires_customer_approver?: boolean;
+  /** Present after allow-assignees migration; treat missing as true. */
+  allow_assignees?: boolean;
+  /** Present after prompt-on-assign migration; treat missing as false. */
+  prompt_on_assign?: boolean;
 };
 
 export type WorkCustomerRow = {
@@ -161,6 +165,8 @@ export async function fetchWorkBoardById(
        COALESCE(b.estimate_unit, 'hours') AS estimate_unit,
        COALESCE(b.fixed_price_enabled, false) AS fixed_price_enabled,
        COALESCE(b.requires_customer_approver, false) AS requires_customer_approver,
+       COALESCE(b.allow_assignees, true) AS allow_assignees,
+       COALESCE(b.prompt_on_assign, false) AS prompt_on_assign,
        c.name AS customer_name,
        c.color AS customer_color,
        c.is_internal AS customer_is_internal,
@@ -198,7 +204,33 @@ export async function fetchWorkBoardById(
     estimate_unit: row.estimate_unit ?? "hours",
     fixed_price_enabled: row.fixed_price_enabled ?? false,
     requires_customer_approver: row.requires_customer_approver ?? false,
+    allow_assignees: row.allow_assignees ?? true,
+    prompt_on_assign: row.prompt_on_assign ?? false,
   };
+}
+
+export async function updateWorkProjectAllowAssignees(
+  boardId: string,
+  enabled: boolean
+): Promise<void> {
+  await cloudSqlPool.query(
+    `UPDATE work_projects
+     SET allow_assignees = $2, updated_at = now()
+     WHERE id = $1 AND archived_at IS NULL`,
+    [boardId, enabled]
+  );
+}
+
+export async function updateWorkProjectPromptOnAssign(
+  boardId: string,
+  enabled: boolean
+): Promise<void> {
+  await cloudSqlPool.query(
+    `UPDATE work_projects
+     SET prompt_on_assign = $2, updated_at = now()
+     WHERE id = $1 AND archived_at IS NULL`,
+    [boardId, enabled]
+  );
 }
 
 export async function updateWorkProjectEstimateUnit(

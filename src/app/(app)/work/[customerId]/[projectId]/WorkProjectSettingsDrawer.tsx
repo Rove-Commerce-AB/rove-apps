@@ -7,6 +7,7 @@ import {
   Button,
   ConfirmModal,
   DrawerItemList,
+  FieldInfoTip,
   Input,
   OptionSegments,
   SideDrawer,
@@ -75,10 +76,14 @@ export function WorkProjectSettingsDrawer({
   estimateUnit,
   fixedPriceEnabled,
   requiresCustomerApprover,
+  allowAssignees,
+  promptOnAssign,
   billingCurrency,
   onSetEstimateUnit,
   onSetFixedPriceEnabled,
   onSetRequiresCustomerApprover,
+  onSetAllowAssignees,
+  onSetPromptOnAssign,
   showDangerTab = true,
   canEditAccess = true,
   onProcessSaved,
@@ -101,10 +106,14 @@ export function WorkProjectSettingsDrawer({
   estimateUnit: WorkEstimateUnit;
   fixedPriceEnabled: boolean;
   requiresCustomerApprover: boolean;
+  allowAssignees: boolean;
+  promptOnAssign: boolean;
   billingCurrency: BillingCurrency;
   onSetEstimateUnit: (unit: WorkEstimateUnit) => Promise<boolean>;
   onSetFixedPriceEnabled: (enabled: boolean) => Promise<boolean>;
   onSetRequiresCustomerApprover: (enabled: boolean) => Promise<boolean>;
+  onSetAllowAssignees: (enabled: boolean) => Promise<boolean>;
+  onSetPromptOnAssign: (enabled: boolean) => Promise<boolean>;
   onRename: (nextTitle: string) => Promise<boolean>;
   onLinkPlannerProject: (
     plannerProjectId: string
@@ -146,12 +155,16 @@ export function WorkProjectSettingsDrawer({
   const [requiresApproverDraft, setRequiresApproverDraft] = useState(
     requiresCustomerApprover
   );
+  const [allowAssigneesDraft, setAllowAssigneesDraft] = useState(allowAssignees);
+  const [promptOnAssignDraft, setPromptOnAssignDraft] = useState(promptOnAssign);
   const [pendingEstimateUnit, setPendingEstimateUnit] =
     useState<WorkEstimateUnit | null>(null);
   const [estimateChangeCount, setEstimateChangeCount] = useState(0);
   const [savingEstimateUnit, setSavingEstimateUnit] = useState(false);
   const [savingFixedPrice, setSavingFixedPrice] = useState(false);
   const [savingRequiresApprover, setSavingRequiresApprover] = useState(false);
+  const [savingAllowAssignees, setSavingAllowAssignees] = useState(false);
+  const [savingPromptOnAssign, setSavingPromptOnAssign] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -159,6 +172,8 @@ export function WorkProjectSettingsDrawer({
     setEstimateUnitDraft(estimateUnit);
     setFixedPriceDraft(fixedPriceEnabled);
     setRequiresApproverDraft(requiresCustomerApprover);
+    setAllowAssigneesDraft(allowAssignees);
+    setPromptOnAssignDraft(promptOnAssign);
     setPendingEstimateUnit(null);
     setTab(
       !showDangerTab && initialTab === "danger" ? "details" : initialTab
@@ -170,6 +185,8 @@ export function WorkProjectSettingsDrawer({
     estimateUnit,
     fixedPriceEnabled,
     requiresCustomerApprover,
+    allowAssignees,
+    promptOnAssign,
     initialTab,
     showDangerTab,
   ]);
@@ -334,6 +351,54 @@ export function WorkProjectSettingsDrawer({
                 disabled={savingName}
                 modalStyle
               />
+
+              <section className="space-y-2">
+                <h2 className="text-sm font-medium text-text-primary">
+                  People
+                </h2>
+                <div className="flex items-center gap-1.5">
+                  <Switch
+                    id="work-allow-assignees"
+                    checked={allowAssigneesDraft}
+                    disabled={
+                      savingAllowAssignees || showDangerTab === false
+                    }
+                    onCheckedChange={(checked) => {
+                      void (async () => {
+                        setSavingAllowAssignees(true);
+                        const previous = allowAssigneesDraft;
+                        setAllowAssigneesDraft(checked);
+                        const ok = await onSetAllowAssignees(checked);
+                        if (!ok) setAllowAssigneesDraft(previous);
+                        setSavingAllowAssignees(false);
+                      })();
+                    }}
+                    label="Allow assignees"
+                  />
+                  <FieldInfoTip text="When off, issues only have an owner. Existing assignees are kept but hidden." />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Switch
+                    id="work-prompt-on-assign"
+                    checked={promptOnAssignDraft}
+                    disabled={
+                      savingPromptOnAssign || showDangerTab === false
+                    }
+                    onCheckedChange={(checked) => {
+                      void (async () => {
+                        setSavingPromptOnAssign(true);
+                        const previous = promptOnAssignDraft;
+                        setPromptOnAssignDraft(checked);
+                        const ok = await onSetPromptOnAssign(checked);
+                        if (!ok) setPromptOnAssignDraft(previous);
+                        setSavingPromptOnAssign(false);
+                      })();
+                    }}
+                    label="Prompt for message on assign"
+                  />
+                  <FieldInfoTip text="When assigning an owner or assignee, ask for an optional note posted as a comment." />
+                </div>
+              </section>
 
               <section className="space-y-2">
                 <h2 className="text-sm font-medium text-text-primary">
@@ -896,7 +961,10 @@ function ProjectInstructionsForm({
           className="text-sm text-text-secondary"
         >
           Instructions for AI agents working in this project (not shown on the
-          board process panel).
+          board process panel). Add a{" "}
+          <span className="font-mono text-[12px]">## Release notes</span>{" "}
+          section to steer auto-generated release notes (language, tone,
+          exclusions).
         </p>
         <textarea
           id="work-project-agents-md"

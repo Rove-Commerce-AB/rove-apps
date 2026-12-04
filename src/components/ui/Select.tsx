@@ -37,6 +37,12 @@ type Props = {
   triggerTitle?: string;
   /** Open the menu on mount (e.g. after a drawer field is activated). */
   defaultOpen?: boolean;
+  /**
+   * How an empty value looks in the closed trigger.
+   * - muted: placeholder grey (filters / classic placeholders)
+   * - value: same weight as a real value (Notion-style property cells)
+   */
+  emptyTone?: "muted" | "value";
 };
 
 export function Select({
@@ -58,6 +64,7 @@ export function Select({
   isLoading = false,
   triggerTitle,
   defaultOpen = false,
+  emptyTone = "muted",
 }: Props) {
   const EMPTY = "__empty__";
   const hasEmptyOption = options.some((o) => o.value === "");
@@ -75,10 +82,11 @@ export function Select({
   }, []);
 
   const shellDisplayLabel = useMemo(() => {
-    if (value === "" && !hasEmptyOption) return placeholder;
-    const lookup = value === "" ? "" : value;
-    return options.find((o) => o.value === lookup)?.label ?? placeholder;
-  }, [value, hasEmptyOption, options, placeholder]);
+    // Unset value: show field placeholder in the trigger; empty option label
+    // (e.g. "None") is only for the open menu.
+    if (value === "") return placeholder;
+    return options.find((o) => o.value === value)?.label ?? placeholder;
+  }, [value, options, placeholder]);
 
   const viewportHasMaxHeight = /\bmax-h-/.test(viewportClassName);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -136,8 +144,11 @@ export function Select({
       ? `${inlineEditTriggerBase} ${triggerClassName}`.trim()
       : `group inline-flex h-auto w-full min-w-0 items-center justify-between gap-1.5 overflow-hidden text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-text-muted data-[state=open]:rounded-b-none data-[state=open]:border-[var(--color-border-default)] ${triggerSize} ${triggerShape} ${triggerClassName}`.trim();
 
+  const showPlaceholderTone = value === "" && emptyTone === "muted";
+  const emptyValueClass =
+    value === "" && emptyTone === "value" ? "text-text-secondary" : "";
+
   if (!radixReady) {
-    const showPlaceholderTone = value === "" && !hasEmptyOption;
     return (
       <div className={className}>
         {label && !isFilter && (
@@ -163,7 +174,7 @@ export function Select({
           data-placeholder={showPlaceholderTone ? "" : undefined}
         >
           <span
-            className={`min-w-0 shrink truncate ${showPlaceholderTone ? "text-text-muted" : ""}`}
+            className={`min-w-0 shrink truncate ${showPlaceholderTone ? "text-text-muted" : ""} ${emptyValueClass}`.trim()}
           >
             {shellDisplayLabel}
           </span>
@@ -236,9 +247,16 @@ export function Select({
           aria-invalid={Boolean(error)}
           aria-describedby={error && id ? `${id}-error` : undefined}
           className={mergedTriggerClass}
+          data-placeholder={showPlaceholderTone ? "" : undefined}
         >
-          <span className="min-w-0 shrink truncate">
-            <SelectPrimitive.Value placeholder={placeholder} />
+          <span
+            className={`min-w-0 shrink truncate ${showPlaceholderTone ? "text-text-muted" : ""} ${emptyValueClass}`.trim()}
+          >
+            {/* Own label so empty selection shows field placeholder, not "None". */}
+            {shellDisplayLabel}
+            <span className="sr-only">
+              <SelectPrimitive.Value placeholder={placeholder} />
+            </span>
           </span>
           <SelectPrimitive.Icon asChild>
             {isLoading ? (

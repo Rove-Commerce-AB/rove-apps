@@ -64,6 +64,7 @@ import type {
   WorkRequirement,
   WorkSelectorBoard,
   WorkSelectorCustomer,
+  WorkRelease,
   WorkSprint,
 } from "@/lib/workTypes";
 import {
@@ -91,6 +92,10 @@ import {
   fetchWorkSprintsForBoard,
   mapWorkSprintRow,
 } from "@/lib/workSprintsQueries";
+import {
+  fetchWorkReleasesForBoard,
+  mapWorkReleaseRow,
+} from "@/lib/workReleasesQueries";
 import type { WorkBoardStatus } from "@/lib/workStatuses";
 import {
   emptyWorkIssueRelations,
@@ -430,6 +435,7 @@ export async function getWorkBoardView(
     boardLabels,
     boardComponents,
     sprintRows,
+    releaseRows,
   ] = await Promise.all([
     fetchWorkIssuesForBoard(board.id),
     fetchWorkAccessPickerPeople(board.customer_id),
@@ -438,6 +444,7 @@ export async function getWorkBoardView(
     fetchBoardLabels(board.id),
     fetchBoardComponents(board.id),
     fetchWorkSprintsForBoard(board.id),
+    fetchWorkReleasesForBoard(board.id),
   ]);
   const statusIds = new Set(statuses.map((status) => status.id));
   const issueIds = issueRows.map((row) => row.id);
@@ -596,6 +603,7 @@ export async function getWorkBoardView(
   }
 
   const sprints: WorkSprint[] = sprintRows.map(mapWorkSprintRow);
+  const releases: WorkRelease[] = releaseRows.map(mapWorkReleaseRow);
 
   const components: WorkComponent[] = boardComponents.map((row) => ({
     id: row.id,
@@ -669,6 +677,7 @@ export async function getWorkBoardView(
         ? loggedHoursByIssue.get(row.id) ?? 0
         : 0,
       sprintId: row.sprint_id,
+      releaseId: row.release_id,
       startDate: pgDateToDateOnlyOrNull(row.start_date),
       dueDate: pgDateToDateOnlyOrNull(row.due_date),
       hiddenFromBoard: row.hidden_from_board_at != null,
@@ -725,6 +734,8 @@ export async function getWorkBoardView(
     estimateUnit: parseWorkEstimateUnit(board.estimate_unit),
     fixedPriceEnabled: board.fixed_price_enabled === true,
     requiresCustomerApprover: board.requires_customer_approver === true,
+    allowAssignees: board.allow_assignees !== false,
+    promptOnAssign: board.prompt_on_assign === true,
     customerWorkApprovers: (
       await fetchCustomerWorkApproverCandidates(board.customer_id)
     ).map(workPersonFromUser),
@@ -755,6 +766,7 @@ export async function getWorkBoardView(
     components,
     issues,
     sprints,
+    releases,
   };
 }
 
@@ -995,6 +1007,44 @@ export async function setWorkProjectRequiresCustomerApprover(
   await q.updateWorkProjectRequiresCustomerApprover(boardId, enabled);
   return {
     requiresCustomerApprover: enabled,
+    customerId: visible.board.customer_id,
+  };
+}
+
+export async function setWorkProjectAllowAssignees(
+  boardId: string,
+  enabled: boolean
+): Promise<{
+  allowAssignees: boolean;
+  customerId: string;
+}> {
+  const visible = await requireVisibleWorkBoard(boardId);
+  if (!visible) throw new Error("Board not found");
+  if (visible.actor.role === "customer") {
+    throw new Error("Customer users cannot change assignee setting");
+  }
+  await q.updateWorkProjectAllowAssignees(boardId, enabled);
+  return {
+    allowAssignees: enabled,
+    customerId: visible.board.customer_id,
+  };
+}
+
+export async function setWorkProjectPromptOnAssign(
+  boardId: string,
+  enabled: boolean
+): Promise<{
+  promptOnAssign: boolean;
+  customerId: string;
+}> {
+  const visible = await requireVisibleWorkBoard(boardId);
+  if (!visible) throw new Error("Board not found");
+  if (visible.actor.role === "customer") {
+    throw new Error("Customer users cannot change assign prompt setting");
+  }
+  await q.updateWorkProjectPromptOnAssign(boardId, enabled);
+  return {
+    promptOnAssign: enabled,
     customerId: visible.board.customer_id,
   };
 }

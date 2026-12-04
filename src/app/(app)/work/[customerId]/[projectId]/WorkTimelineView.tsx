@@ -221,6 +221,7 @@ export function WorkTimelineView({
       componentIds: componentFilterIds,
       priorityIds: priorityFilterIds,
       sprintIds: [] as const,
+      releaseIds: [] as const,
     }),
     [ownerFilterIds, typeFilterIds, componentFilterIds, priorityFilterIds]
   );

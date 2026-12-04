@@ -29,6 +29,8 @@ export type WorkBoardIssueFilters = {
   priorityIds: readonly WorkBoardPriorityFilterId[];
   /** Empty = no sprint filter. Otherwise issue must be in one of these sprints. */
   sprintIds: readonly string[];
+  /** Empty = no release filter. Otherwise issue must be in one of these releases. */
+  releaseIds: readonly string[];
 };
 
 const PRIORITY_GROUP_ORDER: WorkBoardPriorityFilterId[] = [
@@ -97,6 +99,14 @@ export function issueMatchesSprintFilter(
   return issue.sprintId != null && sprintIds.includes(issue.sprintId);
 }
 
+export function issueMatchesReleaseFilter(
+  issue: WorkIssue,
+  releaseIds: readonly string[]
+): boolean {
+  if (releaseIds.length === 0) return true;
+  return issue.releaseId != null && releaseIds.includes(issue.releaseId);
+}
+
 export function issueMatchesBoardFilters(
   issue: WorkIssue,
   filters: WorkBoardIssueFilters
@@ -106,7 +116,8 @@ export function issueMatchesBoardFilters(
     issueMatchesTypeFilter(issue, filters.typeIds) &&
     issueMatchesComponentFilter(issue, filters.componentIds) &&
     issueMatchesPriorityFilter(issue, filters.priorityIds) &&
-    issueMatchesSprintFilter(issue, filters.sprintIds)
+    issueMatchesSprintFilter(issue, filters.sprintIds) &&
+    issueMatchesReleaseFilter(issue, filters.releaseIds)
   );
 }
 

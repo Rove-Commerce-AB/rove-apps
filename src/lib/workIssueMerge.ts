@@ -34,6 +34,7 @@ export type WorkIssueOptimisticPatch = Partial<
     | "assignees"
     | "labels"
     | "sprintId"
+    | "releaseId"
     | "startDate"
     | "dueDate"
     | "loggedHours"
@@ -59,6 +60,7 @@ const OPTIMISTIC_PATCH_KEYS = new Set<keyof WorkIssueOptimisticPatch>([
   "assignees",
   "labels",
   "sprintId",
+  "releaseId",
   "startDate",
   "dueDate",
   "loggedHours",

@@ -88,6 +88,8 @@ import {
   removeWorkIssueRelationAction,
   updateWorkIssueCommentAction,
   updateWorkIssueComponentAction,
+  setWorkIssueReleaseAction,
+  createWorkReleaseAction,
   updateWorkIssueEstimateAction,
   updateWorkIssueEstimateSizeAction,
   setWorkIssueScopeApprovedAction,
@@ -148,10 +150,23 @@ const textFieldClass =
   "w-full resize-none overflow-hidden border-0 bg-transparent px-0 py-1 text-sm leading-relaxed text-text-primary placeholder:text-text-muted focus:outline-none disabled:opacity-50";
 
 const metaSelectTriggerClass =
-  "h-7 !w-auto max-w-full border-0 bg-transparent px-0 py-0 text-[13px] font-medium text-text-primary hover:bg-transparent focus:border-transparent focus:ring-0";
+  "h-8 !w-auto max-w-full cursor-pointer !justify-start !gap-0.5 rounded-md border-0 bg-transparent px-1.5 py-0 text-[13px] font-medium text-text-primary hover:bg-text-primary/[0.06] focus:border-transparent focus:ring-0";
 
 const propertyChipClass =
   "inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-text-primary/[0.06]";
+
+/** Field column: label above, control below. Content-sized so the row stays tight. */
+const propertyFieldClass =
+  "inline-flex min-w-0 shrink-0 flex-col gap-0.5 px-0.5 py-1";
+
+const propertyFieldLabelClass =
+  "truncate px-0.5 text-[10px] font-medium leading-none text-text-tertiary";
+
+const propertyControlClass =
+  "inline-flex max-w-full cursor-pointer rounded-md";
+
+const propertyCreateInputClass =
+  "h-8 min-w-0 max-w-full cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0 text-[13px] font-medium hover:bg-text-primary/[0.06] focus:outline-none focus:ring-0";
 
 const addPropertyClass =
   "inline-flex items-center rounded-md px-1.5 py-0.5 text-[13px] text-text-tertiary hover:bg-text-primary/[0.06] hover:text-text-secondary disabled:opacity-50";
@@ -295,31 +310,77 @@ function WorkPropertySelect({
   options,
   disabled,
   prefix,
-  placeholder,
+  placeholder = "Empty",
   title,
+  creating,
+  createDraft,
+  onCreateDraftChange,
+  onCreateSubmit,
+  onCancelCreate,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   options: { value: string; label: string }[];
   disabled?: boolean;
   prefix?: ReactNode;
+  /** Shown when unset — same weight as a filled value (not a grey field title). */
   placeholder?: string;
-  title?: string;
+  title: string;
+  creating?: boolean;
+  createDraft?: string;
+  onCreateDraftChange?: (value: string) => void;
+  onCreateSubmit?: () => void;
+  onCancelCreate?: () => void;
 }) {
   return (
-    <div className={propertyChipClass}>
-      {prefix}
-      <Select
-        value={value}
-        onValueChange={onValueChange}
-        options={options}
-        disabled={disabled}
-        placeholder={placeholder}
-        triggerTitle={title}
-        variant="inlineEdit"
-        className="w-fit min-w-0"
-        triggerClassName={metaSelectTriggerClass}
-      />
+    <div className={propertyFieldClass}>
+      <div className="flex items-center gap-1">
+        {prefix}
+        <span className={propertyFieldLabelClass}>{title}</span>
+      </div>
+      {creating ? (
+        <form
+          className={propertyControlClass}
+          onSubmit={(event) => {
+            event.preventDefault();
+            onCreateSubmit?.();
+          }}
+        >
+          <input
+            type="text"
+            value={createDraft ?? ""}
+            onChange={(event) => onCreateDraftChange?.(event.target.value)}
+            placeholder="Name"
+            className={propertyCreateInputClass}
+            disabled={disabled}
+            autoFocus
+            onBlur={() => {
+              if (!(createDraft ?? "").trim()) onCancelCreate?.();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onCancelCreate?.();
+              }
+            }}
+          />
+        </form>
+      ) : (
+        <div className={propertyControlClass}>
+          <Select
+            value={value}
+            onValueChange={onValueChange}
+            options={options}
+            disabled={disabled}
+            placeholder={placeholder}
+            triggerTitle={title}
+            variant="inlineEdit"
+            emptyTone="value"
+            className="w-fit min-w-0 max-w-full"
+            triggerClassName={metaSelectTriggerClass}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -577,6 +638,8 @@ export function WorkIssueDrawer({
   const [labelDraft, setLabelDraft] = useState("");
   const [componentDraft, setComponentDraft] = useState("");
   const [addingComponent, setAddingComponent] = useState(false);
+  const [releaseDraft, setReleaseDraft] = useState("");
+  const [addingRelease, setAddingRelease] = useState(false);
   const [requirementDraft, setRequirementDraft] = useState("");
   const [dodDraft, setDodDraft] = useState("");
   const [preDeployDraft, setPreDeployDraft] = useState("");
@@ -1717,7 +1780,7 @@ export function WorkIssueDrawer({
           >
             <div className="min-h-0 max-h-[55%] shrink-0 space-y-8 overflow-y-auto pb-2">
             <div className="space-y-1 rounded-xl bg-bg-muted/40 px-3 py-2.5">
-              <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1">
+              <div className="flex flex-nowrap items-end gap-x-2">
                 <WorkPropertySelect
                   title="Status"
                   value={issue.status}
@@ -1741,86 +1804,134 @@ export function WorkIssueDrawer({
                     );
                   }}
                   options={[
-                    { value: "", label: "Priority" },
+                    { value: "", label: "Empty" },
                     { value: "high", label: "High" },
                     { value: "medium", label: "Medium" },
                     { value: "low", label: "Low" },
                   ]}
                 />
-                {addingComponent ? (
-                  <form
-                    className="inline-flex min-w-[8rem] items-center"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const name = componentDraft.trim();
-                      if (!name) return;
-                      setComponentDraft("");
-                      setAddingComponent(false);
-                      run(async () => {
-                        const result = await assignWorkIssueComponentAction(
-                          board.id,
-                          issue.id,
-                          name
-                        );
-                        if (result.ok) {
-                          onIssuePatch({ component: result.component });
-                        }
-                        return result;
-                      });
-                    }}
-                  >
-                    <Input
-                      value={componentDraft}
-                      onChange={(event) => setComponentDraft(event.target.value)}
-                      placeholder="Component"
-                      className="h-7 min-w-0 flex-1 py-0 text-[13px]"
-                      disabled={pending}
-                      autoFocus
-                      onBlur={() => {
-                        if (!componentDraft.trim()) setAddingComponent(false);
-                      }}
-                    />
-                  </form>
-                ) : (
-                  <WorkPropertySelect
-                    title="Component"
-                    value={issue.component?.id ?? ""}
-                    disabled={pending}
-                    onValueChange={(value) => {
-                      if (value === "__create__") {
-                        setAddingComponent(true);
-                        return;
-                      }
-                      const component =
-                        board.components.find((row) => row.id === value) ?? null;
-                      onIssuePatch({ component });
-                      run(() =>
-                        updateWorkIssueComponentAction(
-                          board.id,
-                          issue.id,
-                          value || null,
-                          component?.name ?? ""
-                        )
+                <WorkPropertySelect
+                  title="Component"
+                  value={issue.component?.id ?? ""}
+                  disabled={pending}
+                  creating={addingComponent}
+                  createDraft={componentDraft}
+                  onCreateDraftChange={setComponentDraft}
+                  onCancelCreate={() => {
+                    setComponentDraft("");
+                    setAddingComponent(false);
+                  }}
+                  onCreateSubmit={() => {
+                    const name = componentDraft.trim();
+                    if (!name) return;
+                    setComponentDraft("");
+                    setAddingComponent(false);
+                    run(async () => {
+                      const result = await assignWorkIssueComponentAction(
+                        board.id,
+                        issue.id,
+                        name
                       );
-                    }}
-                    options={[
-                      { value: "", label: "Component" },
-                      ...board.components.map((component) => ({
-                        value: component.id,
-                        label: component.name,
+                      if (result.ok) {
+                        onIssuePatch({ component: result.component });
+                      }
+                      return result;
+                    });
+                  }}
+                  onValueChange={(value) => {
+                    if (value === "__create__") {
+                      setAddingComponent(true);
+                      return;
+                    }
+                    const component =
+                      board.components.find((row) => row.id === value) ?? null;
+                    onIssuePatch({ component });
+                    run(() =>
+                      updateWorkIssueComponentAction(
+                        board.id,
+                        issue.id,
+                        value || null,
+                        component?.name ?? ""
+                      )
+                    );
+                  }}
+                  options={[
+                    { value: "", label: "Empty" },
+                    ...board.components.map((component) => ({
+                      value: component.id,
+                      label: component.name,
+                    })),
+                    { value: "__create__", label: "Create component…" },
+                  ]}
+                />
+                <WorkPropertySelect
+                  title="Release"
+                  value={issue.releaseId ?? ""}
+                  disabled={pending}
+                  creating={addingRelease}
+                  createDraft={releaseDraft}
+                  onCreateDraftChange={setReleaseDraft}
+                  onCancelCreate={() => {
+                    setReleaseDraft("");
+                    setAddingRelease(false);
+                  }}
+                  onCreateSubmit={() => {
+                    const name = releaseDraft.trim();
+                    if (!name) return;
+                    setReleaseDraft("");
+                    setAddingRelease(false);
+                    run(async () => {
+                      const created = await createWorkReleaseAction(board.id, {
+                        name,
+                      });
+                      if (!created.ok) return created;
+                      onIssuePatch({ releaseId: created.release.id });
+                      return setWorkIssueReleaseAction(
+                        board.id,
+                        issue.id,
+                        created.release.id
+                      );
+                    });
+                  }}
+                  onValueChange={(value) => {
+                    if (value === "__create__") {
+                      setAddingRelease(true);
+                      return;
+                    }
+                    const releaseId = value || null;
+                    onIssuePatch({ releaseId });
+                    run(() =>
+                      setWorkIssueReleaseAction(board.id, issue.id, releaseId)
+                    );
+                  }}
+                  options={[
+                    { value: "", label: "Empty" },
+                    ...board.releases
+                      .filter((release) => release.status !== "released")
+                      .map((release) => ({
+                        value: release.id,
+                        label: release.name,
                       })),
-                      { value: "__create__", label: "Create component…" },
-                    ]}
-                  />
-                )}
-                <div className="ml-auto flex shrink-0 items-center pl-2">
+                    ...board.releases
+                      .filter((release) => release.status === "released")
+                      .map((release) => ({
+                        value: release.id,
+                        label: `${release.name} (released)`,
+                      })),
+                    { value: "__create__", label: "Create release…" },
+                  ]}
+                />
+                <div className="ml-auto flex shrink-0 items-end pb-1 pl-2">
                   <WorkCardPeople
                     owner={issue.owner}
                     assignees={issue.assignees}
                     people={people}
                     disabled={pending}
                     portal={false}
-                    onSetOwner={(person) => {
+                    ownerOnly={!board.allowAssignees}
+                    promptOnAssign={board.promptOnAssign}
+                    currentUserId={board.currentUser?.id ?? null}
+                    onSetOwner={(person, options) => {
                       onIssuePatch({ owner: person });
                       run(
                         () =>
@@ -1828,12 +1939,13 @@ export function WorkIssueDrawer({
                             board.id,
                             issue.id,
                             person?.id ?? null,
-                            person?.name ?? "Unassigned"
+                            person?.name ?? "Unassigned",
+                            options
                           ),
-                        { refresh: false }
+                        { refresh: Boolean(options?.note?.trim()) }
                       );
                     }}
-                    onAddAssignee={(person) => {
+                    onAddAssignee={(person, options) => {
                       onIssuePatch({ assignees: [...issue.assignees, person] });
                       run(
                         () =>
@@ -1841,9 +1953,10 @@ export function WorkIssueDrawer({
                             board.id,
                             issue.id,
                             person.id,
-                            person.name
+                            person.name,
+                            options
                           ),
-                        { refresh: false }
+                        { refresh: Boolean(options?.note?.trim()) }
                       );
                     }}
                     onRemoveAssignee={(person) => {
@@ -1869,66 +1982,66 @@ export function WorkIssueDrawer({
               {board.showEstimates ? (
                 board.estimateUnit === "tshirt" ? (
                   <div className="flex items-center gap-1.5">
-                  <WorkCardEstimate
-                    estimateHours={null}
-                    estimateSize={issue.estimateSize}
-                    estimateUnit="tshirt"
-                    billingCurrency={board.billingCurrency}
-                    disabled={pending}
-                    locked={scopeLocked}
-                    onError={onError}
-                    onChange={() => {}}
-                    onChangeSize={(value: WorkTshirtSize | null) => {
-                      onIssuePatch({
-                        estimateSize: value,
-                        estimateHours: null,
-                      });
-                      void updateWorkIssueEstimateSizeAction(
-                        board.id,
-                        issue.id,
-                        value ?? ""
-                      ).then((result) => {
-                        if (result.ok) return;
-                        onError(result.error);
-                      });
-                    }}
-                  />
-                  {scopeApprovalAvailable ? (
-                    <WorkScopeApproveButton
-                      approved={issue.scopeApproved}
-                      canApprove={issue.estimateSize != null}
-                      canUnlock={canUnlockScope}
+                    <WorkCardEstimate
+                      estimateHours={null}
+                      estimateSize={issue.estimateSize}
+                      estimateUnit="tshirt"
+                      billingCurrency={board.billingCurrency}
                       disabled={pending}
-                      size="drawer"
-                      onToggle={() => {
-                        if (issue.scopeApproved) {
-                          if (!canUnlockScope) return;
-                          setApproverBanner(false);
-                          setUnlockScopeBanner(true);
-                          setUnlockScopeBannerOpen(false);
-                          requestAnimationFrame(() => {
-                            requestAnimationFrame(() => {
-                              setUnlockScopeBannerOpen(true);
-                            });
-                          });
-                          return;
-                        }
-                        setUnlockScopeBanner(false);
-                        if (board.requiresCustomerApprover) {
-                          setApproverBanner(true);
-                          setApproverBannerOpen(false);
-                          requestAnimationFrame(() => {
-                            requestAnimationFrame(() => {
-                              setApproverBannerOpen(true);
-                            });
-                          });
-                          return;
-                        }
-                        setApproverBanner(false);
-                        applyScopeApproved(true);
+                      locked={scopeLocked}
+                      onError={onError}
+                      onChange={() => {}}
+                      onChangeSize={(value: WorkTshirtSize | null) => {
+                        onIssuePatch({
+                          estimateSize: value,
+                          estimateHours: null,
+                        });
+                        void updateWorkIssueEstimateSizeAction(
+                          board.id,
+                          issue.id,
+                          value ?? ""
+                        ).then((result) => {
+                          if (result.ok) return;
+                          onError(result.error);
+                        });
                       }}
                     />
-                  ) : null}
+                    {scopeApprovalAvailable ? (
+                      <WorkScopeApproveButton
+                        approved={issue.scopeApproved}
+                        canApprove={issue.estimateSize != null}
+                        canUnlock={canUnlockScope}
+                        disabled={pending}
+                        size="drawer"
+                        onToggle={() => {
+                          if (issue.scopeApproved) {
+                            if (!canUnlockScope) return;
+                            setApproverBanner(false);
+                            setUnlockScopeBanner(true);
+                            setUnlockScopeBannerOpen(false);
+                            requestAnimationFrame(() => {
+                              requestAnimationFrame(() => {
+                                setUnlockScopeBannerOpen(true);
+                              });
+                            });
+                            return;
+                          }
+                          setUnlockScopeBanner(false);
+                          if (board.requiresCustomerApprover) {
+                            setApproverBanner(true);
+                            setApproverBannerOpen(false);
+                            requestAnimationFrame(() => {
+                              requestAnimationFrame(() => {
+                                setApproverBannerOpen(true);
+                              });
+                            });
+                            return;
+                          }
+                          setApproverBanner(false);
+                          applyScopeApproved(true);
+                        }}
+                      />
+                    ) : null}
                   </div>
                 ) : (
                   <div>
@@ -3537,16 +3650,28 @@ export function WorkCardPeople({
   portal = true,
   /** Owner picker only — hides Assign column (e.g. Radar prospects). */
   ownerOnly = false,
+  /** When true, setting owner/assignee opens an optional message prompt. */
+  promptOnAssign = false,
+  /** Used to skip the assign prompt when assigning yourself. */
+  currentUserId = null,
 }: {
   owner: WorkPerson | null;
   assignees: WorkPerson[];
   people?: WorkPerson[];
   disabled?: boolean;
-  onSetOwner?: (person: WorkPerson | null) => void;
-  onAddAssignee?: (person: WorkPerson) => void;
+  onSetOwner?: (
+    person: WorkPerson | null,
+    options?: { note?: string }
+  ) => void;
+  onAddAssignee?: (
+    person: WorkPerson,
+    options?: { note?: string }
+  ) => void;
   onRemoveAssignee?: (person: WorkPerson) => void;
   portal?: boolean;
   ownerOnly?: boolean;
+  promptOnAssign?: boolean;
+  currentUserId?: string | null;
 }) {
   const interactive = ownerOnly
     ? onSetOwner != null
@@ -3554,10 +3679,54 @@ export function WorkCardPeople({
   const menuWidth = ownerOnly ? 240 : PEOPLE_MENU_WIDTH;
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
   const [query, setQuery] = useState("");
+  const [assignPrompt, setAssignPrompt] = useState<{
+    kind: "owner" | "assignee";
+    person: WorkPerson;
+  } | null>(null);
+  const [assignNote, setAssignNote] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuOpen = menu != null;
+
+  function closeAssignPrompt() {
+    setAssignPrompt(null);
+    setAssignNote("");
+  }
+
+  function requestOwner(person: WorkPerson | null) {
+    if (
+      person &&
+      promptOnAssign &&
+      person.id !== currentUserId &&
+      onSetOwner
+    ) {
+      closeMenu();
+      setAssignNote("");
+      setAssignPrompt({ kind: "owner", person });
+      return;
+    }
+    onSetOwner?.(person);
+  }
+
+  function requestAssignee(person: WorkPerson) {
+    if (promptOnAssign && person.id !== currentUserId && onAddAssignee) {
+      closeMenu();
+      setAssignNote("");
+      setAssignPrompt({ kind: "assignee", person });
+      return;
+    }
+    onAddAssignee?.(person);
+  }
+
+  function confirmAssignPrompt(note: string | undefined) {
+    if (!assignPrompt) return;
+    const { kind, person } = assignPrompt;
+    const options = note ? { note } : undefined;
+    closeAssignPrompt();
+    if (kind === "owner") onSetOwner?.(person, options);
+    else onAddAssignee?.(person, options);
+  }
   const extras = assignees
     .filter((person) => person.id !== owner?.id)
     .slice(0, 3);
@@ -3721,7 +3890,7 @@ export function WorkCardPeople({
                       : "text-text-tertiary hover:bg-bg-muted hover:text-text-secondary",
                   ].join(" ")}
                   onClick={() => {
-                    onSetOwner?.(isOwner ? null : person);
+                    requestOwner(isOwner ? null : person);
                   }}
                 >
                   {isOwner ? (
@@ -3749,7 +3918,7 @@ export function WorkCardPeople({
                     ].join(" ")}
                     onClick={() => {
                       if (isAssignee) onRemoveAssignee?.(person);
-                      else onAddAssignee?.(person);
+                      else requestAssignee(person);
                     }}
                   >
                     <Check
@@ -3859,6 +4028,68 @@ export function WorkCardPeople({
           ? createPortal(menuNode, document.body)
           : menuNode
         : null}
+      <Dialog
+        open={assignPrompt != null}
+        onOpenChange={(open) => {
+          if (!open) closeAssignPrompt();
+        }}
+        title={
+          assignPrompt
+            ? `Message for ${assignPrompt.person.name}`
+            : "Message"
+        }
+        subtitle={
+          assignPrompt?.kind === "owner"
+            ? "Optional note when setting them as owner. Posted as a comment."
+            : "Optional note when assigning them. Posted as a comment."
+        }
+        contentClassName="z-[90] max-w-md"
+      >
+        <div className="mt-3 space-y-3">
+          <textarea
+            autoFocus
+            value={assignNote}
+            onChange={(event) => setAssignNote(event.target.value)}
+            rows={4}
+            placeholder="Add context for this assignment…"
+            className="box-border w-full resize-y rounded-md border border-form bg-bg-default px-2.5 py-2 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-signal"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                const trimmed = assignNote.trim();
+                if (trimmed) confirmAssignPrompt(trimmed);
+              }
+            }}
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => closeAssignPrompt()}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => confirmAssignPrompt(undefined)}
+            >
+              Skip
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={!assignNote.trim()}
+              onClick={() => confirmAssignPrompt(assignNote.trim())}
+            >
+              Send
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </span>
   );
 }

@@ -13,6 +13,11 @@ export type WorkCardDragGhost = {
     top: number;
     width?: number;
   }) => Promise<void>;
+  /**
+   * Fly toward a point, shrink + fade out (e.g. drop onto a release chip).
+   * Does not restore the source card — caller should.
+   */
+  absorbAt: (target: { x: number; y: number }) => Promise<void>;
   /** Remove immediately without animation. */
   remove: () => void;
 };
@@ -22,6 +27,13 @@ type Options = {
   scale?: number;
   durationMs?: number;
   landDurationMs?: number;
+  /** 0–1; default keeps the card readable without fully covering drop targets. */
+  opacity?: number;
+  /**
+   * When the pointer is over this element (CSS selector), shift the ghost
+   * below that element's bottom so the drop target stays visible.
+   */
+  dodgeSelector?: string;
 };
 
 function waitTransition(
@@ -59,6 +71,9 @@ export function startWorkCardDragGhost(
   const scale = options.scale ?? 1;
   const durationMs = options.durationMs ?? 160;
   const landDurationMs = options.landDurationMs ?? 220;
+  const absorbDurationMs = 280;
+  const opacity = options.opacity ?? 0.72;
+  const dodgeSelector = options.dodgeSelector;
   const ease = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 
   const source = event.currentTarget;
@@ -104,7 +119,7 @@ export function startWorkCardDragGhost(
   ghost.style.width = `${rect.width}px`;
   ghost.style.margin = "0";
   ghost.style.boxSizing = "border-box";
-  ghost.style.opacity = "1";
+  ghost.style.opacity = String(opacity);
   ghost.style.transformOrigin = `${offsetX}px ${offsetY}px`;
   ghost.style.transform = "rotate(0deg) scale(1)";
   ghost.style.transition = `transform ${durationMs}ms ${ease}`;
@@ -116,8 +131,23 @@ export function startWorkCardDragGhost(
   source.style.opacity = "0";
 
   function place(clientX: number, clientY: number) {
+    let top = clientY - offsetY;
+    if (dodgeSelector) {
+      const strip = document.querySelector(dodgeSelector);
+      if (strip instanceof HTMLElement) {
+        const bounds = strip.getBoundingClientRect();
+        const overStrip =
+          clientX >= bounds.left &&
+          clientX <= bounds.right &&
+          clientY >= bounds.top - 12 &&
+          clientY <= bounds.bottom + 20;
+        if (overStrip) {
+          top = Math.max(top, bounds.bottom + 10);
+        }
+      }
+    }
     wrap.style.transition = "none";
-    wrap.style.transform = `translate(${clientX - offsetX}px, ${clientY - offsetY}px)`;
+    wrap.style.transform = `translate(${clientX - offsetX}px, ${top}px)`;
   }
   place(event.clientX, event.clientY);
 
@@ -213,7 +243,46 @@ export function startWorkCardDragGhost(
     // underneath before removing — avoids a one-frame blank flash.
   }
 
-  return { move: place, dispose, landAt, remove };
+  async function absorbAt(target: { x: number; y: number }): Promise<void> {
+    if (disposed) {
+      remove();
+      return;
+    }
+    disposed = true;
+    cleanupListeners();
+    cleanupBlank();
+
+    if (!wrap.isConnected) return;
+
+    const ghostWidth = ghost.offsetWidth || rect.width;
+    const ghostHeight = ghost.offsetHeight || rect.height;
+    ghost.style.transformOrigin = "50% 50%";
+
+    void wrap.getBoundingClientRect();
+    const absorbEase = "cubic-bezier(0.32, 0.72, 0, 1)";
+    wrap.style.transition = `transform ${absorbDurationMs}ms ${absorbEase}`;
+    ghost.style.transition = [
+      `transform ${absorbDurationMs}ms ${absorbEase}`,
+      `opacity ${absorbDurationMs}ms ${absorbEase}`,
+      `box-shadow ${absorbDurationMs}ms ${absorbEase}`,
+    ].join(", ");
+    void wrap.getBoundingClientRect();
+
+    wrap.style.transform = `translate(${target.x - ghostWidth / 2}px, ${
+      target.y - ghostHeight / 2
+    }px)`;
+    ghost.style.transform = "rotate(0deg) scale(0.08)";
+    ghost.style.opacity = "0";
+    ghost.style.boxShadow = "none";
+
+    await Promise.all([
+      waitTransition(wrap, "transform", absorbDurationMs + 80),
+      waitTransition(ghost, "transform", absorbDurationMs + 80),
+    ]);
+    if (wrap.isConnected) wrap.remove();
+  }
+
+  return { move: place, dispose, landAt, absorbAt, remove };
 }
 
 /** Wait for the next paint(s) so layout after a React update is readable. */

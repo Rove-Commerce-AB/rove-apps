@@ -39,6 +39,7 @@ function issue(partial: Partial<WorkIssue> & Pick<WorkIssue, "id">): WorkIssue {
     scopeApprover: null,
     loggedHours: 0,
     sprintId: null,
+    releaseId: null,
     startDate: null,
     dueDate: null,
     hiddenFromBoard: false,

@@ -24,6 +24,8 @@ import {
   setWorkProjectEstimateUnit,
   setWorkProjectFixedPriceEnabled,
   setWorkProjectRequiresCustomerApprover,
+  setWorkProjectAllowAssignees,
+  setWorkProjectPromptOnAssign,
   setWorkProjectPreferredView,
   countWorkProjectEstimates,
 } from "@/lib/workBoards";
@@ -95,7 +97,15 @@ import {
   setWorkIssueSchedule,
   setWorkIssueSprint,
 } from "@/lib/workSprints";
-import type { WorkSprint } from "@/lib/workTypes";
+import {
+  createWorkRelease,
+  editWorkRelease,
+  removeWorkRelease,
+  setWorkIssueRelease,
+  shipWorkRelease,
+} from "@/lib/workReleases";
+import { generateWorkReleaseNotes } from "@/lib/workReleaseNotes";
+import type { WorkRelease, WorkSprint } from "@/lib/workTypes";
 import { ROUTES, workCustomerHref } from "@/lib/routes";
 import type { WorkIssueStatus } from "@/lib/workStatuses";
 import type { WorkRelationRole } from "@/lib/workIssueRelations";
@@ -377,6 +387,32 @@ export async function setWorkProjectRequiresCustomerApproverAction(
   }
 }
 
+export async function setWorkProjectAllowAssigneesAction(
+  boardId: string,
+  enabled: boolean
+): Promise<{ ok: true; allowAssignees: boolean } | Err> {
+  try {
+    const result = await setWorkProjectAllowAssignees(boardId, enabled);
+    revalidateBoard(boardId);
+    return { ok: true, allowAssignees: result.allowAssignees };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function setWorkProjectPromptOnAssignAction(
+  boardId: string,
+  enabled: boolean
+): Promise<{ ok: true; promptOnAssign: boolean } | Err> {
+  try {
+    const result = await setWorkProjectPromptOnAssign(boardId, enabled);
+    revalidateBoard(boardId);
+    return { ok: true, promptOnAssign: result.promptOnAssign };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
 export async function saveWorkProjectInstructionsAction(
   projectId: string,
   agentsMd: string
@@ -570,10 +606,17 @@ export async function updateWorkIssueOwnerAction(
   boardId: string,
   issueId: string,
   ownerAppUserId: string | null,
-  ownerName: string
+  ownerName: string,
+  options?: { note?: string | null }
 ): Promise<Ok | Err> {
   try {
-    await setWorkIssueOwner(boardId, issueId, ownerAppUserId, ownerName);
+    await setWorkIssueOwner(
+      boardId,
+      issueId,
+      ownerAppUserId,
+      ownerName,
+      options
+    );
     revalidateBoard(boardId, issueId);
     return { ok: true };
   } catch (error) {
@@ -909,10 +952,14 @@ export async function addWorkIssueAssigneeAction(
   boardId: string,
   issueId: string,
   appUserId: string,
-  personName: string
+  personName: string,
+  options?: { note?: string | null }
 ): Promise<Ok | Err> {
   try {
-    await addIssueAssignee(boardId, issueId, appUserId, personName);
+    await addIssueAssignee(boardId, issueId, appUserId, personName, options);
+    if (options?.note?.trim()) {
+      revalidateBoard(boardId, issueId);
+    }
     return { ok: true };
   } catch (error) {
     return fail(error);
@@ -1246,6 +1293,93 @@ export async function setWorkIssueSprintAction(
 ): Promise<Ok | Err> {
   try {
     await setWorkIssueSprint(boardId, issueId, sprintId);
+    revalidateBoard(boardId, issueId);
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function createWorkReleaseAction(
+  boardId: string,
+  input: {
+    name: string;
+    targetDate?: string | null;
+  }
+): Promise<(Ok & { release: WorkRelease }) | Err> {
+  try {
+    const release = await createWorkRelease(boardId, input);
+    revalidateBoard(boardId);
+    return { ok: true, release };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function updateWorkReleaseAction(
+  boardId: string,
+  releaseId: string,
+  patch: {
+    name?: string;
+    targetDate?: string | null;
+    notesMd?: string;
+  }
+): Promise<(Ok & { release: WorkRelease }) | Err> {
+  try {
+    const release = await editWorkRelease(boardId, releaseId, patch);
+    revalidateBoard(boardId);
+    return { ok: true, release };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function deleteWorkReleaseAction(
+  boardId: string,
+  releaseId: string
+): Promise<Ok | Err> {
+  try {
+    await removeWorkRelease(boardId, releaseId);
+    revalidateBoard(boardId);
+    return { ok: true };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function shipWorkReleaseAction(
+  boardId: string,
+  releaseId: string
+): Promise<(Ok & { release: WorkRelease }) | Err> {
+  try {
+    const release = await shipWorkRelease(boardId, releaseId);
+    revalidateBoard(boardId);
+    return { ok: true, release };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function generateWorkReleaseNotesAction(
+  boardId: string,
+  releaseId: string
+): Promise<(Ok & { notesMd: string }) | Err> {
+  try {
+    // Draft only — persist via updateWorkRelease / ship confirm.
+    const { notesMd } = await generateWorkReleaseNotes(boardId, releaseId);
+    return { ok: true, notesMd };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function setWorkIssueReleaseAction(
+  boardId: string,
+  issueId: string,
+  releaseId: string | null
+): Promise<Ok | Err> {
+  try {
+    await setWorkIssueRelease(boardId, issueId, releaseId);
     revalidateBoard(boardId, issueId);
     return { ok: true };
   } catch (error) {

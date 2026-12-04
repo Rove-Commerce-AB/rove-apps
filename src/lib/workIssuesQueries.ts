@@ -46,6 +46,7 @@ export type WorkIssueRow = {
   scope_approver_name: string | null;
   scope_approver_email: string | null;
   sprint_id: string | null;
+  release_id: string | null;
   start_date: Date | string | null;
   due_date: Date | string | null;
   hidden_from_board_at: Date | string | null;
@@ -239,6 +240,7 @@ export async function fetchWorkIssuesForBoard(
        sa.name AS scope_approver_name,
        sa.email AS scope_approver_email,
        i.sprint_id,
+       i.release_id,
        i.start_date,
        i.due_date,
        i.hidden_from_board_at,
@@ -1989,6 +1991,7 @@ export async function moveWorkIssueToProject(input: {
            status = $4,
            sort_order = $5,
            sprint_id = NULL,
+           release_id = NULL,
            component_id = NULL,
            updated_at = now()
        WHERE id = $1`,

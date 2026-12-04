@@ -1368,6 +1368,23 @@ body.time-report-portals-font-12 .time-report-icons-tight {
   will-change: transform, opacity;
 }
 
+@keyframes workReleaseEditUnfold {
+  from {
+    opacity: 0;
+    transform: translateX(-8px) scaleX(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scaleX(1);
+  }
+}
+
+.work-release-edit-unfold {
+  transform-origin: left center;
+  animation: workReleaseEditUnfold 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .work-done-card-motion,
   .work-done-card-motion.is-hiding {
@@ -1380,6 +1397,10 @@ body.time-report-portals-font-12 .time-report-icons-tight {
   }
 
   .work-my-add-popover {
+    animation: none;
+  }
+
+  .work-release-edit-unfold {
     animation: none;
   }
 }

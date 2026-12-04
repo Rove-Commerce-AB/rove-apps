@@ -157,6 +157,7 @@ export async function getWorkIssue(actor: WorkActor, input: WorkIssueLookup): Pr
           : null,
       loggedHours: showReportedTime ? hours.get(row.id) ?? 0 : 0,
       sprintId: row.sprint_id,
+      releaseId: row.release_id,
       startDate: pgDateToDateOnlyOrNull(row.start_date),
       dueDate: pgDateToDateOnlyOrNull(row.due_date),
     },

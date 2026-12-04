@@ -1,6 +1,6 @@
 "use client";
 
-import type { DragEvent } from "react";
+import { startTransition, type DragEvent } from "react";
 import { Link2 } from "lucide-react";
 
 export const WORK_RELATION_DRAG_MIME = "application/x-work-issue-relation";
@@ -20,6 +20,7 @@ type Props = {
 
 /**
  * Right-edge link handle: hover reveals related lines; drag creates Relates.
+ * Cursor is grab (drag-to-relate); forced so the card’s pointer doesn’t flicker through.
  */
 export function WorkCardRelationHandle({
   issueId,
@@ -39,8 +40,15 @@ export function WorkCardRelationHandle({
           ? "Linked issues — drag to another card to relate"
           : "Drag to another card to create a relation"
       }
-      onMouseEnter={() => onHoverChange(true)}
-      onMouseLeave={() => onHoverChange(false)}
+      style={{ cursor: "grab" }}
+      onPointerEnter={() => {
+        startTransition(() => onHoverChange(true));
+      }}
+      onPointerLeave={(event) => {
+        const next = event.relatedTarget;
+        if (next instanceof Node && event.currentTarget.contains(next)) return;
+        startTransition(() => onHoverChange(false));
+      }}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -65,15 +73,15 @@ export function WorkCardRelationHandle({
         onRelationDragEnd();
       }}
       className={[
-        "absolute top-1/2 right-1 z-20 flex h-6 w-6 -translate-y-1/2 translate-x-1/2 cursor-grab items-center justify-center rounded-full border border-border-subtle bg-bg-default text-text-secondary shadow-sm transition",
-        "opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100",
+        "absolute top-1/2 right-1 z-20 flex h-6 w-6 -translate-y-1/2 translate-x-1/2 !cursor-grab items-center justify-center rounded-full border border-border-subtle bg-bg-default text-text-secondary shadow-sm transition-[opacity,border-color,color,box-shadow]",
+        "opacity-0 group-hover/card:opacity-100 hover:opacity-100 focus-visible:opacity-100",
         active
           ? "opacity-100 border-brand-signal text-brand-signal"
           : "hover:border-brand-signal hover:text-brand-signal",
         hasRelations ? "text-text-primary" : "",
       ].join(" ")}
     >
-      <Link2 className="h-3 w-3" aria-hidden />
+      <Link2 className="pointer-events-none h-3 w-3" aria-hidden />
     </button>
   );
 }

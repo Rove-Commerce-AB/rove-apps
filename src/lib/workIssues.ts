@@ -72,7 +72,11 @@ import {
   workIssueHasLoggedTime,
   deleteWorkIssue as deleteWorkIssueRow,
 } from "@/lib/workIssuesQueries";
-import { commentPreview, extractMentionedIds } from "@/lib/workMentions";
+import {
+  commentPreview,
+  extractMentionedIds,
+  mentionToken,
+} from "@/lib/workMentions";
 import {
   childAlreadyHasParent,
   relationEdgeFromRole,
@@ -416,7 +420,8 @@ export async function setWorkIssueOwner(
   boardId: string,
   issueId: string,
   ownerAppUserId: string | null,
-  ownerName: string
+  ownerName: string,
+  options?: { note?: string | null }
 ): Promise<void> {
   const { actor, board } = await requireBoardAccess(boardId);
   if (ownerAppUserId) {
@@ -425,6 +430,7 @@ export async function setWorkIssueOwner(
       throw new Error("Owner must have access to the project");
     }
   }
+  const note = options?.note?.trim() || "";
   const previous = await fetchWorkIssueNotifyMeta(boardId, issueId);
   const previousOwnerId = previous?.owner_app_user_id ?? null;
   const ok = await updateWorkIssueOwner(boardId, issueId, ownerAppUserId);
@@ -437,21 +443,30 @@ export async function setWorkIssueOwner(
       ? `changed the owner to ${ownerName}`
       : "cleared the owner"
   );
-  if (
-    ownerAppUserId &&
+  const shouldNotifyOwner =
+    Boolean(ownerAppUserId) &&
     ownerAppUserId !== actor.id &&
-    ownerAppUserId !== previousOwnerId
-  ) {
+    ownerAppUserId !== previousOwnerId;
+  // Note becomes a mention/comment notification instead of a separate owner ping.
+  if (shouldNotifyOwner && !note) {
     await notifyWorkIssuePersonChange({
       boardId,
       issueId,
-      recipientAppUserId: ownerAppUserId,
+      recipientAppUserId: ownerAppUserId!,
       actorId: actor.id,
       kind: USER_NOTIFICATION_KIND.WORK_ISSUE_OWNER_SET,
       customerId: board.customer_id,
       boardTitle: board.title,
       boardPrefix: board.prefix,
     });
+  }
+  if (note && ownerAppUserId) {
+    await addIssueComment(
+      boardId,
+      issueId,
+      assignNoteWithMention(note, ownerAppUserId, ownerName),
+      actor
+    );
   }
 }
 
@@ -1014,16 +1029,22 @@ export async function addIssueAssignee(
   boardId: string,
   issueId: string,
   appUserId: string,
-  personName: string
+  personName: string,
+  options?: { note?: string | null }
 ): Promise<void> {
   const { actor, board } = await requireBoardAccess(boardId);
+  if (board.allow_assignees === false) {
+    throw new Error("Assignees are disabled on this project");
+  }
+  const note = options?.note?.trim() || "";
   const member = await isWorkBoardMember(boardId, appUserId);
   if (!member) {
     throw new Error("Assignee must have access to the project");
   }
   const inserted = await addWorkIssueAssignee(issueId, appUserId);
   await logEvent(issueId, actor.id, "assignees", `assigned ${personName}`);
-  if (inserted && appUserId !== actor.id) {
+  // Note becomes a mention/comment notification instead of a separate assign ping.
+  if (inserted && appUserId !== actor.id && !note) {
     await notifyWorkIssuePersonChange({
       boardId,
       issueId,
@@ -1034,6 +1055,14 @@ export async function addIssueAssignee(
       boardTitle: board.title,
       boardPrefix: board.prefix,
     });
+  }
+  if (note) {
+    await addIssueComment(
+      boardId,
+      issueId,
+      assignNoteWithMention(note, appUserId, personName),
+      actor
+    );
   }
 }
 
@@ -1356,6 +1385,23 @@ async function workIssueNotifyActorLabel(
   const members = await fetchWorkBoardMembers(boardId);
   const user = members.find((member) => member.id === actorId);
   return user?.name?.trim() || user?.email || "Someone";
+}
+
+/** Prefix assign notes with @mention so the recipient is tagged (deduped notifs). */
+function assignNoteWithMention(
+  note: string,
+  personId: string,
+  personName: string
+): string {
+  const trimmed = note.trim();
+  if (!trimmed) return trimmed;
+  if (extractMentionedIds(trimmed).includes(personId)) return trimmed;
+  const token = mentionToken({
+    id: personId,
+    name: personName.trim() || "Someone",
+    initials: "",
+  });
+  return `${token} ${trimmed}`;
 }
 
 async function notifyWorkIssuePersonChange(input: {

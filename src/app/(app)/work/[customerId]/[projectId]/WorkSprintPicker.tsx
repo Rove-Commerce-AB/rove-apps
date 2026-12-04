@@ -12,11 +12,8 @@ import {
   Calendar,
   Check,
   CircleDot,
-  MoreVertical,
-  Pencil,
-  Play,
+  MoreHorizontal,
   Plus,
-  Trash2,
 } from "lucide-react";
 import type { WorkSprint } from "@/lib/workTypes";
 import { workSprintLabel } from "@/lib/workSprintLabel";
@@ -298,7 +295,7 @@ export function WorkSprintPicker({
                     : "border-border-subtle text-text-tertiary hover:bg-bg-muted hover:text-text-primary"
                 }`}
               >
-                <MoreVertical className="h-3.5 w-3.5" aria-hidden />
+                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
               </button>
             </div>
           );
@@ -341,7 +338,7 @@ export function WorkSprintPicker({
               data-sprint-menu={menuId}
               role="menu"
               aria-label={`${workSprintLabel(openMenuSprint)} actions`}
-              className="fixed z-[60] min-w-40 rounded-lg border border-border-subtle bg-bg-default py-1 shadow-lg"
+              className="fixed z-50 min-w-44 rounded-lg border border-border-subtle bg-bg-default py-1 shadow-lg"
               style={{ top: menu.top, left: menu.left }}
             >
               {onEditSprint &&
@@ -351,13 +348,12 @@ export function WorkSprintPicker({
                   type="button"
                   role="menuitem"
                   disabled={editSprintDisabled}
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm text-text-primary hover:bg-bg-muted disabled:opacity-50"
+                  className="flex w-full px-3 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted disabled:opacity-40"
                   onClick={() => {
                     setMenu(null);
                     onEditSprint(openMenuSprint.id);
                   }}
                 >
-                  <Pencil className="h-3.5 w-3.5 shrink-0 text-text-tertiary" aria-hidden />
                   Edit
                 </button>
               ) : null}
@@ -380,13 +376,12 @@ export function WorkSprintPicker({
                       ? "Today must fall within the sprint dates"
                       : undefined
                   }
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm text-text-primary hover:bg-bg-muted disabled:opacity-50"
+                  className="flex w-full px-3 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted disabled:opacity-40"
                   onClick={() => {
                     setMenu(null);
                     onStartSprint(openMenuSprint.id);
                   }}
                 >
-                  <Play className="h-3.5 w-3.5 shrink-0 text-text-tertiary" aria-hidden />
                   Start
                 </button>
               ) : null}
@@ -395,32 +390,36 @@ export function WorkSprintPicker({
                   type="button"
                   role="menuitem"
                   disabled={closeCurrentDisabled}
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm text-text-primary hover:bg-bg-muted disabled:opacity-50"
+                  className="flex w-full px-3 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted disabled:opacity-40"
                   onClick={() => {
                     setMenu(null);
                     onCloseCurrent();
                   }}
                 >
-                  <Check className="h-3.5 w-3.5 shrink-0 text-text-tertiary" aria-hidden />
                   Complete
                 </button>
               ) : null}
               {onDeleteSprint &&
               (openMenuSprint.status === "current" ||
                 openMenuSprint.status === "next") ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={deleteSprintDisabled}
-                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm text-danger hover:bg-bg-muted disabled:opacity-50"
-                  onClick={() => {
-                    setMenu(null);
-                    onDeleteSprint(openMenuSprint.id);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  Delete
-                </button>
+                <>
+                  <div
+                    className="my-1 border-t border-border-subtle"
+                    role="separator"
+                  />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={deleteSprintDisabled}
+                    className="flex w-full px-3 py-1.5 text-left text-body-m text-danger hover:bg-danger/10 disabled:opacity-40"
+                    onClick={() => {
+                      setMenu(null);
+                      onDeleteSprint(openMenuSprint.id);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </>
               ) : null}
             </div>,
             document.body

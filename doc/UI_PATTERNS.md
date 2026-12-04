@@ -43,8 +43,24 @@ Actions: `size="sm"`.
 - Chip strip near the top (`propertyChipClass`)
 - Title in the header; body leads with what you change often
 
+## `…` context menus
+
+Canonical look: Work board **status column** `…` menu. Reuse it for chip/row actions (releases, sprints, etc.).
+
+| Part | Pattern |
+|---|---|
+| Trigger | `MoreHorizontal`, quiet until hover; `aria-haspopup` / `aria-expanded` |
+| Panel | Portal + `fixed z-50 min-w-44 rounded-lg border border-border-subtle bg-bg-default py-1 shadow-lg` |
+| Items | Text only (no leading icons), `text-body-m`, `px-3 py-1.5`, `hover:bg-bg-muted` |
+| Labels | No trailing `…` on ordinary actions (`Edit`, `Delete`) |
+| Destructive | Separator, then `text-danger hover:bg-danger/10` |
+| Toggles in menu | Label left, `Check` right (`text-transparent` when off) |
+
+Do not reintroduce icon+label action rows or alternate hover/padding for these menus. Full detail: `doc/DESIGN_SYSTEM.md`.
+
 ## Checklist
 
 1. Same job → same shell + same field look
 2. Order fields by importance for the job
 3. Reuse `ModalTextInput` / `CheckboxList` / `DrawerFieldRow` / `ListAddAction` before inventing new markup
+4. `…` menus match the status-column pattern above

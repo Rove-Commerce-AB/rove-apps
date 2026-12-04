@@ -372,6 +372,7 @@ export function WorkSprintView({
       componentIds: backlogComponentFilterIds,
       priorityIds: backlogPriorityFilterIds,
       sprintIds: [] as const,
+      releaseIds: [] as const,
     }),
     [
       backlogOwnerFilterIds,
@@ -387,6 +388,7 @@ export function WorkSprintView({
       componentIds: sprintComponentFilterIds,
       priorityIds: sprintPriorityFilterIds,
       sprintIds: [] as const,
+      releaseIds: [] as const,
     }),
     [
       sprintOwnerFilterIds,
@@ -576,7 +578,11 @@ export function WorkSprintView({
     return true;
   }
 
-  function commitOwner(issueId: string, person: WorkPerson | null) {
+  function commitOwner(
+    issueId: string,
+    person: WorkPerson | null,
+    options?: { note?: string }
+  ) {
     onIssuesChange(
       issues.map((issue) =>
         issue.id === issueId ? { ...issue, owner: person } : issue
@@ -587,12 +593,17 @@ export function WorkSprintView({
         board.id,
         issueId,
         person?.id ?? null,
-        person?.name ?? ""
+        person?.name ?? "",
+        options
       )
     );
   }
 
-  function commitAddAssignee(issueId: string, person: WorkPerson) {
+  function commitAddAssignee(
+    issueId: string,
+    person: WorkPerson,
+    options?: { note?: string }
+  ) {
     onIssuesChange(
       issues.map((issue) => {
         if (issue.id !== issueId) return issue;
@@ -603,7 +614,13 @@ export function WorkSprintView({
       })
     );
     runQuiet(() =>
-      addWorkIssueAssigneeAction(board.id, issueId, person.id, person.name)
+      addWorkIssueAssigneeAction(
+        board.id,
+        issueId,
+        person.id,
+        person.name,
+        options
+      )
     );
   }
 
@@ -1510,8 +1527,16 @@ function SprintColumn({
   ) => void;
   onDismissApproverScope?: () => void;
   onTypeChange: (issueId: string, issueType: WorkIssueType) => void;
-  onSetOwner: (issueId: string, person: WorkPerson | null) => void;
-  onAddAssignee: (issueId: string, person: WorkPerson) => void;
+  onSetOwner: (
+    issueId: string,
+    person: WorkPerson | null,
+    options?: { note?: string }
+  ) => void;
+  onAddAssignee: (
+    issueId: string,
+    person: WorkPerson,
+    options?: { note?: string }
+  ) => void;
   onRemoveAssignee: (issueId: string, person: WorkPerson) => void;
   onError: (message: string) => void;
   warnBlocked?: WorkIssue[];
@@ -1672,8 +1697,15 @@ function SprintColumn({
               assignees={issue.assignees}
               people={board?.members ?? []}
               disabled={estimateDisabled}
-              onSetOwner={(person) => onSetOwner(issue.id, person)}
-              onAddAssignee={(person) => onAddAssignee(issue.id, person)}
+              ownerOnly={board?.allowAssignees === false}
+              promptOnAssign={board?.promptOnAssign === true}
+              currentUserId={board?.currentUser?.id ?? null}
+              onSetOwner={(person, options) =>
+                onSetOwner(issue.id, person, options)
+              }
+              onAddAssignee={(person, options) =>
+                onAddAssignee(issue.id, person, options)
+              }
               onRemoveAssignee={(person) => onRemoveAssignee(issue.id, person)}
             />
             {/* Fixed slot so edit mode does not push avatars left. */}

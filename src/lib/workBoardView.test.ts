@@ -55,6 +55,7 @@ function issue(
     loggedHours: 0,
     priority: null,
     sprintId: null,
+    releaseId: null,
     startDate: null,
     dueDate: null,
     hiddenFromBoard: false,
@@ -98,6 +99,7 @@ describe("visibleWorkIssueIds", () => {
         componentIds: [],
         priorityIds: [],
         sprintIds: [],
+        releaseIds: [],
       }),
     ]).toEqual(["2"]);
     expect([
@@ -107,6 +109,7 @@ describe("visibleWorkIssueIds", () => {
         componentIds: [],
         priorityIds: [],
         sprintIds: [],
+        releaseIds: [],
       }),
     ]).toEqual(["3"]);
   });
