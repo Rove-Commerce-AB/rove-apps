@@ -915,6 +915,11 @@ export function PlannerAvailabilityClient({
           patch.bookedOnly !== undefined
             ? Boolean(patch.bookedOnly)
             : filters.bookedOnly,
+        sort: patch.sort !== undefined ? patch.sort : filters.sort,
+        allocWeeks:
+          patch.allocWeeks !== undefined
+            ? patch.allocWeeks
+            : filters.allocWeeks,
       };
       setFilters(next);
       router.replace(buildAvailabilityUrl(0, next));
