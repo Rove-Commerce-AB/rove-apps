@@ -81,46 +81,73 @@ export function WorkIssueComment({
   }
 
   const hasActiveReactions = reactions.some((reaction) => reaction.count > 0);
+  // Active first (always visible); idle options open to the right on comment hover.
+  const activeReactions = reactions.filter((reaction) => reaction.count > 0);
+  const idleReactions = reactions.filter((reaction) => reaction.count === 0);
+
+  function renderReactionButton(
+    reaction: (typeof reactions)[number],
+    active: boolean
+  ) {
+    const title =
+      reaction.names.length > 0
+        ? `${reaction.label}: ${reaction.names.join(", ")}`
+        : reaction.label;
+    return (
+      <button
+        key={reaction.type}
+        type="button"
+        disabled={pending}
+        title={title}
+        aria-label={`${reaction.label}${
+          active ? ` (${reaction.count})` : ""
+        }`}
+        aria-pressed={reaction.reactedByMe}
+        onClick={() => onToggleReaction(reaction.type)}
+        className={[
+          "inline-flex h-6 items-center gap-0.5 rounded px-1.5 text-[12px] transition-colors",
+          active
+            ? reaction.reactedByMe
+              ? "bg-brand-signal/15 text-text-primary"
+              : "text-text-primary hover:bg-bg-default/80"
+            : "text-text-tertiary hover:bg-bg-default/80 hover:text-text-primary",
+        ].join(" ")}
+      >
+        <span aria-hidden>{reaction.emoji}</span>
+        {active ? <span className="tabular-nums">{reaction.count}</span> : null}
+      </button>
+    );
+  }
+
+  const pillClass =
+    "items-center gap-0.5 rounded-md border border-border-subtle bg-bg-muted/70 p-0.5";
+
   const reactionBar = (
-    <div
-      className={`inline-flex items-center gap-0.5 rounded-md border border-border-subtle bg-bg-muted/70 p-0.5 ${
-        hasActiveReactions
-          ? ""
-          : "pointer-events-none opacity-0 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100"
-      }`}
-    >
-      {reactions.map((reaction) => {
-        const title =
-          reaction.names.length > 0
-            ? `${reaction.label}: ${reaction.names.join(", ")}`
-            : reaction.label;
-        const active = reaction.count > 0;
-        return (
-          <button
-            key={reaction.type}
-            type="button"
-            disabled={pending}
-            title={title}
-            aria-label={`${reaction.label}${
-              active ? ` (${reaction.count})` : ""
-            }`}
-            aria-pressed={reaction.reactedByMe}
-            onClick={() => onToggleReaction(reaction.type)}
-            className={`inline-flex h-6 items-center gap-0.5 rounded px-1.5 text-[12px] transition-colors ${
-              active
-                ? reaction.reactedByMe
-                  ? "bg-brand-signal/15 text-text-primary"
-                  : "text-text-primary hover:bg-bg-default/80"
-                : "text-text-tertiary hover:bg-bg-default/80 hover:text-text-primary"
-            }`}
-          >
-            <span aria-hidden>{reaction.emoji}</span>
-            {active ? (
-              <span className="tabular-nums">{reaction.count}</span>
-            ) : null}
-          </button>
-        );
-      })}
+    <div className="inline-flex items-center gap-2">
+      {hasActiveReactions ? (
+        <>
+          <div className={`inline-flex ${pillClass}`}>
+            {activeReactions.map((reaction) =>
+              renderReactionButton(reaction, true)
+            )}
+          </div>
+          {idleReactions.length > 0 ? (
+            <div
+              className={`hidden ${pillClass} group-hover/comment:inline-flex group-focus-within/comment:inline-flex`}
+            >
+              {idleReactions.map((reaction) =>
+                renderReactionButton(reaction, false)
+              )}
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div
+          className={`inline-flex ${pillClass} pointer-events-none opacity-0 group-hover/comment:pointer-events-auto group-hover/comment:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100`}
+        >
+          {reactions.map((reaction) => renderReactionButton(reaction, false))}
+        </div>
+      )}
     </div>
   );
 

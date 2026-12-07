@@ -66,7 +66,7 @@ export function WorkProjectSettingsDrawer({
   components,
   onRename,
   onLinkPlannerProject,
-  onAddMember,
+  onAddMembers,
   onRemoveMember,
   onCreateComponent,
   onRenameComponent,
@@ -118,7 +118,7 @@ export function WorkProjectSettingsDrawer({
   onLinkPlannerProject: (
     plannerProjectId: string
   ) => Promise<{ plannerProjectId: string; plannerProjectName: string } | null>;
-  onAddMember: (person: WorkPerson) => void;
+  onAddMembers: (people: WorkPerson[]) => void;
   onRemoveMember: (person: WorkPerson) => void;
   onCreateComponent: (name: string) => Promise<WorkComponent | null>;
   onRenameComponent: (
@@ -558,7 +558,7 @@ export function WorkProjectSettingsDrawer({
                 people={people}
                 layout="list"
                 disabled={!canEditAccess}
-                onAdd={canEditAccess ? onAddMember : undefined}
+                onAddMany={canEditAccess ? onAddMembers : undefined}
                 onRemove={canEditAccess ? onRemoveMember : undefined}
               />
             </TabsContent>

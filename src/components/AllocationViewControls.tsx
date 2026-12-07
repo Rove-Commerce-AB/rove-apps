@@ -5,9 +5,12 @@ import { createPortal } from "react-dom";
 import { Check, Eye, ListFilter } from "lucide-react";
 import { RemovableFilterChip } from "@/components/ui";
 import type {
+  AllocSortWeeks,
+  ConsultantSort,
   ProbabilityDisplay,
   ProjectVisibility,
 } from "@/lib/allocationPageView";
+import { ALLOC_SORT_WINDOWS } from "@/lib/allocationPageView";
 import { toggleIdInList } from "@/lib/idListFilter";
 
 type Menu = {
@@ -51,6 +54,14 @@ type Props = {
   onProbabilityDisplayChange?: (value: ProbabilityDisplay) => void;
   projectVisibility?: ProjectVisibility;
   onProjectVisibilityChange?: (value: ProjectVisibility) => void;
+  /** Consultant-tab sort. Omit to hide the Sort section. */
+  showConsultantSort?: boolean;
+  consultantSort?: ConsultantSort;
+  allocSortWeeks?: AllocSortWeeks;
+  onConsultantSortChange?: (
+    sort: ConsultantSort,
+    allocWeeks: AllocSortWeeks
+  ) => void;
 };
 
 export function AllocationViewControls({
@@ -68,6 +79,10 @@ export function AllocationViewControls({
   onProbabilityDisplayChange,
   projectVisibility = "all",
   onProjectVisibilityChange,
+  showConsultantSort = false,
+  consultantSort = "name",
+  allocSortWeeks = 12,
+  onConsultantSortChange,
 }: Props) {
   const [menu, setMenu] = useState<Menu | null>(null);
 
@@ -78,9 +93,16 @@ export function AllocationViewControls({
 
   const viewActive =
     showView &&
-    (probabilityDisplay !== "weighted" || projectVisibility !== "all");
+    (probabilityDisplay !== "weighted" ||
+      projectVisibility !== "all" ||
+      (showConsultantSort && consultantSort !== "name"));
 
-  const viewLabel = viewSummary(probabilityDisplay, projectVisibility);
+  const viewLabel = viewSummary(
+    probabilityDisplay,
+    projectVisibility,
+    showConsultantSort ? consultantSort : "name",
+    allocSortWeeks
+  );
 
   function openMenu(kind: Menu["kind"], event: React.MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -363,6 +385,37 @@ export function AllocationViewControls({
                       Absence bookings only. Short weeks show holiday capacity.
                     </p>
                   ) : null}
+                  {showConsultantSort && onConsultantSortChange ? (
+                    <>
+                      <p className="mt-1 border-t border-border-subtle px-3 py-1.5 text-label-s text-text-tertiary">
+                        Sort
+                      </p>
+                      <MenuRow
+                        selected={consultantSort === "name"}
+                        onSelect={() => {
+                          onConsultantSortChange("name", allocSortWeeks);
+                          setMenu(null);
+                        }}
+                      >
+                        Name
+                      </MenuRow>
+                      {ALLOC_SORT_WINDOWS.map((weeks) => (
+                        <MenuRow
+                          key={weeks}
+                          selected={
+                            consultantSort === "alloc" &&
+                            allocSortWeeks === weeks
+                          }
+                          onSelect={() => {
+                            onConsultantSortChange("alloc", weeks);
+                            setMenu(null);
+                          }}
+                        >
+                          Allocation · {weeks} weeks
+                        </MenuRow>
+                      ))}
+                    </>
+                  ) : null}
                 </>
               )}
             </div>,
@@ -375,20 +428,22 @@ export function AllocationViewControls({
 
 function viewSummary(
   probabilityDisplay: ProbabilityDisplay,
-  projectVisibility: ProjectVisibility
+  projectVisibility: ProjectVisibility,
+  consultantSort: ConsultantSort,
+  allocSortWeeks: AllocSortWeeks
 ) {
-  if (probabilityDisplay === "weighted" && projectVisibility === "all") {
-    return "View";
-  }
-  if (projectVisibility === "availability") {
-    return probabilityDisplay === "none"
-      ? "Availability · No prob"
-      : "Availability";
-  }
   const parts: string[] = [];
-  if (probabilityDisplay === "none") parts.push("No probability");
-  if (projectVisibility === "hideNon100") parts.push("100%");
-  if (projectVisibility === "hide100") parts.push("Planned");
+  if (projectVisibility === "availability") {
+    parts.push(
+      probabilityDisplay === "none" ? "Availability · No prob" : "Availability"
+    );
+  } else {
+    if (probabilityDisplay === "none") parts.push("No probability");
+    if (projectVisibility === "hideNon100") parts.push("100%");
+    if (projectVisibility === "hide100") parts.push("Planned");
+  }
+  if (consultantSort === "alloc") parts.push(`Alloc ${allocSortWeeks}w`);
+  if (parts.length === 0) return "View";
   if (parts.length === 1) return parts[0]!;
   return `View · ${parts.length}`;
 }

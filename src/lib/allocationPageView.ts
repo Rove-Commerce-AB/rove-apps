@@ -37,6 +37,75 @@ export type ProjectVisibility =
   | "hide100"
   | "availability";
 
+export type ConsultantSort = "name" | "alloc";
+export const ALLOC_SORT_WINDOWS = [4, 8, 12, 16] as const;
+export type AllocSortWeeks = (typeof ALLOC_SORT_WINDOWS)[number];
+export const ALLOC_SORT_WEEKS_DEFAULT: AllocSortWeeks = 12;
+
+export function parseAllocSortWeeks(
+  raw: string | null | undefined
+): AllocSortWeeks | null {
+  if (!raw) return null;
+  const n = Number(raw);
+  return (ALLOC_SORT_WINDOWS as readonly number[]).includes(n)
+    ? (n as AllocSortWeeks)
+    : null;
+}
+
+function compareYearWeek(
+  a: { year: number; week: number },
+  b: { year: number; week: number }
+): number {
+  if (a.year !== b.year) return a.year - b.year;
+  return a.week - b.week;
+}
+
+/**
+ * Capacity-weighted allocation % over the next `windowWeeks` from current week,
+ * using only weeks present in `weeks` / `percentDetailsByWeek`.
+ * Returns null when there is no capacity in that window.
+ */
+export function averageAllocationPctForward(
+  weeks: { year: number; week: number }[],
+  percentDetailsByWeek: { total: number; available: number }[],
+  currentYear: number,
+  currentWeek: number,
+  windowWeeks: number
+): number | null {
+  const start = { year: currentYear, week: currentWeek };
+  const startIndex = weeks.findIndex(
+    (w) => w.year === currentYear && w.week === currentWeek
+  );
+
+  let sumTotal = 0;
+  let sumAvailable = 0;
+
+  if (startIndex >= 0) {
+    const endIndex = Math.min(weeks.length, startIndex + windowWeeks);
+    for (let i = startIndex; i < endIndex; i++) {
+      const details = percentDetailsByWeek[i];
+      if (!details) continue;
+      sumTotal += details.total;
+      sumAvailable += details.available;
+    }
+  } else {
+    // Current week not in loaded range: take earliest weeks >= current, up to window.
+    let taken = 0;
+    for (let i = 0; i < weeks.length && taken < windowWeeks; i++) {
+      const w = weeks[i];
+      if (!w || compareYearWeek(w, start) < 0) continue;
+      const details = percentDetailsByWeek[i];
+      if (!details) continue;
+      sumTotal += details.total;
+      sumAvailable += details.available;
+      taken += 1;
+    }
+  }
+
+  if (sumAvailable <= 0) return null;
+  return Math.round((sumTotal / sumAvailable) * 100);
+}
+
 export function getProjectProbabilityMap(
   projects: AllocationPageData["projects"]
 ): Map<string, number> {

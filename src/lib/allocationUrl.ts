@@ -1,6 +1,12 @@
 import type {
+  AllocSortWeeks,
+  ConsultantSort,
   ProbabilityDisplay,
   ProjectVisibility,
+} from "@/lib/allocationPageView";
+import {
+  ALLOC_SORT_WEEKS_DEFAULT,
+  parseAllocSortWeeks,
 } from "@/lib/allocationPageView";
 import { formatIdListParam, parseIdListParam } from "@/lib/idListFilter";
 
@@ -11,6 +17,10 @@ export type AllocationFilterParams = {
   projects?: ProjectVisibility | null;
   /** When true, hide projects with no booking in the visible weeks. Default false = show all. */
   bookedOnly?: boolean | null;
+  /** Consultant grid row order. Default name. */
+  sort?: ConsultantSort | null;
+  /** Forward window for allocation sort. Default 12 when sort=alloc. */
+  allocWeeks?: AllocSortWeeks | null;
 };
 
 export type AllocationWeekParams = {
@@ -77,6 +87,24 @@ export function applyAllocationFilters(
     if (filters.bookedOnly) params.set("bookedOnly", "1");
     else params.delete("bookedOnly");
   }
+  if (filters.sort !== undefined) {
+    if (filters.sort === "alloc") params.set("sort", "alloc");
+    else params.delete("sort");
+  }
+  if (filters.allocWeeks !== undefined) {
+    const sortIsAlloc =
+      filters.sort === "alloc" ||
+      (filters.sort === undefined && params.get("sort") === "alloc");
+    if (
+      sortIsAlloc &&
+      filters.allocWeeks &&
+      filters.allocWeeks !== ALLOC_SORT_WEEKS_DEFAULT
+    ) {
+      params.set("allocWeeks", String(filters.allocWeeks));
+    } else {
+      params.delete("allocWeeks");
+    }
+  }
   // Drop legacy param so it does not linger after filter updates.
   params.delete("unbooked");
 }
@@ -89,6 +117,8 @@ export function readAllocationFilters(
   prob: ProbabilityDisplay;
   projects: ProjectVisibility;
   bookedOnly: boolean;
+  sort: ConsultantSort;
+  allocWeeks: AllocSortWeeks;
 } {
   const team = parseIdListParam(searchParams.get("team"));
   const role = parseIdListParam(searchParams.get("role"));
@@ -103,7 +133,12 @@ export function readAllocationFilters(
   // New default: show all projects. `bookedOnly=1` hides empty.
   // Legacy `unbooked=1` meant "include empty" (old non-default) → treat as show-all.
   const bookedOnly = searchParams.get("bookedOnly") === "1";
-  return { team, role, prob, projects, bookedOnly };
+  const sort: ConsultantSort =
+    searchParams.get("sort") === "alloc" ? "alloc" : "name";
+  const allocWeeks =
+    parseAllocSortWeeks(searchParams.get("allocWeeks")) ??
+    ALLOC_SORT_WEEKS_DEFAULT;
+  return { team, role, prob, projects, bookedOnly, sort, allocWeeks };
 }
 
 export type AllocationFiltersState = ReturnType<typeof readAllocationFilters>;
@@ -126,6 +161,8 @@ export function allocationFiltersKey(filters: AllocationFiltersState): string {
     filters.prob,
     filters.projects,
     filters.bookedOnly ? "1" : "0",
+    filters.sort,
+    String(filters.allocWeeks),
   ].join("|");
 }
 

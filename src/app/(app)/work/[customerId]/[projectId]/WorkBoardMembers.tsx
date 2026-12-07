@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus } from "lucide-react";
-import { InitialsAvatar } from "@/components/ui";
+import { Button, CheckboxList, Dialog, InitialsAvatar } from "@/components/ui";
 import type { WorkPerson } from "@/lib/workTypes";
 
 export function WorkBoardMembers({
@@ -12,6 +12,7 @@ export function WorkBoardMembers({
   disabled,
   layout = "stack",
   onAdd,
+  onAddMany,
   onRemove,
   onOpenSettings,
 }: {
@@ -21,15 +22,23 @@ export function WorkBoardMembers({
   /** stack = toolbar avatars; list = settings rows; summary = read-only stack that opens settings */
   layout?: "stack" | "list" | "summary";
   onAdd?: (person: WorkPerson) => void;
+  /** Preferred for list layout — multi-select add (same UX as customer consultants). */
+  onAddMany?: (people: WorkPerson[]) => void;
   onRemove?: (person: WorkPerson) => void;
   onOpenSettings?: () => void;
 }) {
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
   const [listPickerOpen, setListPickerOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const addable = useMemo(() => {
     const taken = new Set(members.map((person) => person.id));
     return people.filter((person) => !taken.has(person.id));
   }, [members, people]);
+
+  useEffect(() => {
+    if (!listPickerOpen) return;
+    setSelectedIds([]);
+  }, [listPickerOpen]);
 
   useEffect(() => {
     if (!menu) return;
@@ -43,6 +52,15 @@ export function WorkBoardMembers({
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [menu]);
+
+  function commitSelected() {
+    const selected = addable.filter((person) => selectedIds.includes(person.id));
+    if (selected.length === 0) return;
+    if (onAddMany) onAddMany(selected);
+    else selected.forEach((person) => onAdd?.(person));
+    setListPickerOpen(false);
+    setSelectedIds([]);
+  }
 
   if (layout === "summary") {
     return (
@@ -70,6 +88,7 @@ export function WorkBoardMembers({
   }
 
   if (layout === "list") {
+    const canAdd = Boolean(onAddMany || onAdd) && addable.length > 0;
     return (
       <div className="space-y-1" aria-label="Project access">
         <ul className="space-y-1">
@@ -97,59 +116,77 @@ export function WorkBoardMembers({
             </li>
           ))}
         </ul>
-        {addable.length > 0 ? (
-          <div className="mt-1 space-y-1">
-            {listPickerOpen ? (
-              <>
-                <p className="px-1 text-label-s text-text-tertiary">Add person</p>
-                <ul
-                  role="listbox"
-                  aria-label="Add person"
-                  className="max-h-60 overflow-y-auto rounded-lg border border-border-subtle bg-bg-default py-1"
-                >
-                  {addable.map((person) => (
-                    <li key={person.id}>
-                      <button
-                        type="button"
-                        role="option"
-                        disabled={disabled}
-                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted disabled:opacity-50"
-                        onClick={() => {
-                          onAdd?.(person);
-                          setListPickerOpen(false);
-                        }}
-                      >
-                        <InitialsAvatar
-                          name={person.name}
-                          initials={person.initials}
-                          size="xxs"
-                        />
-                        <span className="truncate">{person.name}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className="px-1 text-label-s text-text-tertiary hover:text-text-secondary"
-                  onClick={() => setListPickerOpen(false)}
-                >
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => setListPickerOpen(true)}
-                aria-label="Add person"
-                className="inline-flex items-center gap-1.5 rounded-md px-1 py-1.5 text-sm text-text-secondary hover:bg-bg-muted hover:text-text-primary"
+        {canAdd ? (
+          <>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => setListPickerOpen(true)}
+              aria-label="Add people"
+              className="mt-1 inline-flex items-center gap-1.5 rounded-md px-1 py-1.5 text-sm text-text-secondary hover:bg-bg-muted hover:text-text-primary"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              Add people
+            </button>
+            <Dialog
+              open={listPickerOpen}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setListPickerOpen(false);
+                  setSelectedIds([]);
+                }
+              }}
+              title="Add people"
+            >
+              <form
+                className="modal-form-discreet mt-4 space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  commitSelected();
+                }}
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden />
-                Add person
-              </button>
-            )}
-          </div>
+                <CheckboxList
+                  label="People"
+                  idPrefix="work-board-add-people"
+                  options={addable.map((person) => ({
+                    value: person.id,
+                    label: person.name,
+                    leading: (
+                      <InitialsAvatar
+                        name={person.name}
+                        initials={person.initials}
+                        size="xxs"
+                      />
+                    ),
+                  }))}
+                  value={selectedIds}
+                  onChange={setSelectedIds}
+                  disabled={disabled}
+                  selectAll
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setListPickerOpen(false);
+                      setSelectedIds([]);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={disabled || selectedIds.length === 0}
+                  >
+                    Add selected
+                  </Button>
+                </div>
+              </form>
+            </Dialog>
+          </>
         ) : null}
       </div>
     );

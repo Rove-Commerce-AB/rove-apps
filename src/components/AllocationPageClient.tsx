@@ -32,14 +32,18 @@ import {
 import type { AllocationHistoryEntry } from "@/types";
 import { AllocationHistoryTable } from "@/components/AllocationHistoryTable";
 import {
+  averageAllocationPctForward,
   buildPerConsultantView,
   buildPerCustomerView,
   buildPerProjectView,
   getProjectProbabilityMap,
   getDisplayHours,
+  type AllocSortWeeks,
+  type ConsultantSort,
   type ProbabilityDisplay,
   type ProjectVisibility,
 } from "@/lib/allocationPageView";
+import { compareTextSv } from "@/lib/sort";
 import { allocationCellKey } from "@/lib/allocationCellKey";
 import { allocationIdentityKey } from "@/lib/billingItem";
 import {
@@ -233,6 +237,8 @@ function AllocationPageClientImpl({
         prob: "weighted",
         projects: "all",
         bookedOnly: false,
+        sort: "name",
+        allocWeeks: 12,
       }
   );
   const filtersRef = useRef(filters);
@@ -246,6 +252,10 @@ function AllocationPageClientImpl({
   const [embedProjectVisibility, setEmbedProjectVisibility] =
     useState<ProjectVisibility>("all");
   const [embedBookedOnly, setEmbedBookedOnly] = useState(false);
+  const [embedConsultantSort, setEmbedConsultantSort] =
+    useState<ConsultantSort>("name");
+  const [embedAllocSortWeeks, setEmbedAllocSortWeeks] =
+    useState<AllocSortWeeks>(12);
 
   // After mount / when the URL changes (shortcuts, week nav), adopt URL filters.
   // Skip during the first render so SSR and hydration share `initialFilters`.
@@ -270,6 +280,8 @@ function AllocationPageClientImpl({
     ? embedProjectVisibility
     : filters.projects;
   const bookedOnly = embedMode ? embedBookedOnly : filters.bookedOnly;
+  const consultantSort = embedMode ? embedConsultantSort : filters.sort;
+  const allocSortWeeks = embedMode ? embedAllocSortWeeks : filters.allocWeeks;
 
   const replaceAllocationFilters = useCallback(
     (patch: AllocationFilterParams) => {
@@ -285,6 +297,12 @@ function AllocationPageClientImpl({
         }
         if (patch.bookedOnly !== undefined) {
           setEmbedBookedOnly(Boolean(patch.bookedOnly));
+        }
+        if (patch.sort !== undefined && patch.sort) {
+          setEmbedConsultantSort(patch.sort);
+        }
+        if (patch.allocWeeks !== undefined && patch.allocWeeks) {
+          setEmbedAllocSortWeeks(patch.allocWeeks);
         }
         return;
       }
@@ -304,6 +322,14 @@ function AllocationPageClientImpl({
           patch.bookedOnly !== undefined
             ? Boolean(patch.bookedOnly)
             : prev.bookedOnly,
+        sort:
+          patch.sort !== undefined && patch.sort != null
+            ? patch.sort
+            : prev.sort,
+        allocWeeks:
+          patch.allocWeeks !== undefined && patch.allocWeeks != null
+            ? patch.allocWeeks
+            : prev.allocWeeks,
       };
       setFilters(nextState);
       const q = buildAllocationSearch(
@@ -334,6 +360,11 @@ function AllocationPageClientImpl({
   );
   const setBookedOnly = useCallback(
     (value: boolean) => replaceAllocationFilters({ bookedOnly: value }),
+    [replaceAllocationFilters]
+  );
+  const setConsultantSort = useCallback(
+    (sort: ConsultantSort, weeks: AllocSortWeeks) =>
+      replaceAllocationFilters({ sort, allocWeeks: weeks }),
     [replaceAllocationFilters]
   );
 
@@ -879,26 +910,50 @@ function AllocationPageClientImpl({
   );
 
   const availabilityMode = !embedMode && projectVisibility === "availability";
-  const perConsultant = useMemo(
-    () =>
-      filteredData && data
-        ? buildPerConsultantView(
-            filteredData,
-            effectiveProbabilityDisplay,
-            projectVisibility,
-            projectProbabilityMap,
-            getOptimisticDisplayHours
-          )
-        : [],
-    [
+  const perConsultant = useMemo(() => {
+    if (!filteredData || !data) return [];
+    const rows = buildPerConsultantView(
       filteredData,
-      data,
       effectiveProbabilityDisplay,
       projectVisibility,
       projectProbabilityMap,
-      getOptimisticDisplayHours,
-    ]
-  );
+      getOptimisticDisplayHours
+    );
+    if (consultantSort !== "alloc") return rows;
+
+    const weeks = filteredData.weeks;
+    type Row = (typeof rows)[number] & { forwardAllocPct?: number | null };
+    const enriched: Row[] = rows.map((row) => ({
+      ...row,
+      forwardAllocPct: averageAllocationPctForward(
+        weeks,
+        row.percentDetailsByWeek,
+        currentYearProp,
+        currentWeekProp,
+        allocSortWeeks
+      ),
+    }));
+    enriched.sort((a, b) => {
+      if (a.consultant.id === TO_PLAN_CONSULTANT_ID) return -1;
+      if (b.consultant.id === TO_PLAN_CONSULTANT_ID) return 1;
+      const pa = a.forwardAllocPct ?? -1;
+      const pb = b.forwardAllocPct ?? -1;
+      if (pb !== pa) return pb - pa;
+      return compareTextSv(a.consultant.name, b.consultant.name);
+    });
+    return enriched;
+  }, [
+    filteredData,
+    data,
+    effectiveProbabilityDisplay,
+    projectVisibility,
+    projectProbabilityMap,
+    getOptimisticDisplayHours,
+    consultantSort,
+    allocSortWeeks,
+    currentYearProp,
+    currentWeekProp,
+  ]);
   const shouldComputeCustomerView = !embedMode && activeTab === "customer";
   const shouldComputeProjectView = !embedMode && activeTab === "project";
   const perCustomer = useMemo(
@@ -1177,6 +1232,12 @@ function AllocationPageClientImpl({
                       onProbabilityDisplayChange={setProbabilityDisplay}
                       projectVisibility={projectVisibility}
                       onProjectVisibilityChange={setProjectVisibility}
+                      showConsultantSort={
+                        !embedMode && activeTab === "consultant"
+                      }
+                      consultantSort={consultantSort}
+                      allocSortWeeks={allocSortWeeks}
+                      onConsultantSortChange={setConsultantSort}
                     />
                   ) : null}
                   {!suppressWeekNav ? (

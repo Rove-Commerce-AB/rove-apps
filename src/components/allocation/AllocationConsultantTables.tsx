@@ -35,7 +35,10 @@ import {
 } from "@/components/TimeGridColumnHighlight";
 import { consultantHref, customerHref, projectHref } from "@/lib/routes";
 
-type PerConsultantRow = ReturnType<typeof buildPerConsultantView>[number];
+type PerConsultantRow = ReturnType<typeof buildPerConsultantView>[number] & {
+  /** Set when View → Sort by Allocation is active. */
+  forwardAllocPct?: number | null;
+};
 const ENABLE_PERF_DEBUG = process.env.NEXT_PUBLIC_DEBUG_PERF === "1";
 
 type DeleteBookingItem = { allocationId: string; year: number; week: number };
@@ -370,6 +373,11 @@ export function AllocationConsultantTables(props: AllocationConsultantTablesProp
                                   External
                                 </span>
                               )}
+                              {row.forwardAllocPct != null ? (
+                                <span className="ml-2 tabular-nums text-text-primary opacity-60">
+                                  {row.forwardAllocPct}%
+                                </span>
+                              ) : null}
                             </span>
                           </button>
                           {row.consultant.id !== TO_PLAN_CONSULTANT_ID && (
@@ -998,6 +1006,11 @@ export function AllocationConsultantTables(props: AllocationConsultantTablesProp
                               <span className="ml-1.5 shrink-0 rounded-sm bg-accent-primary-subtle px-1 py-0.5 text-[10px] text-accent-primary-text">
                                 External
                               </span>
+                              {row.forwardAllocPct != null ? (
+                                <span className="ml-2 tabular-nums text-text-primary opacity-60">
+                                  {row.forwardAllocPct}%
+                                </span>
+                              ) : null}
                             </span>
                             {expanded && hasProjects && (
                               <span

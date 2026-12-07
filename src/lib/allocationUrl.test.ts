@@ -69,6 +69,8 @@ describe("readAllocationFilters", () => {
       prob: "none",
       projects: "hideNon100",
       bookedOnly: true,
+      sort: "name",
+      allocWeeks: 12,
     });
   });
 
@@ -79,6 +81,8 @@ describe("readAllocationFilters", () => {
       prob: "weighted",
       projects: "all",
       bookedOnly: false,
+      sort: "name",
+      allocWeeks: 12,
     });
   });
 
@@ -91,6 +95,8 @@ describe("readAllocationFilters", () => {
       prob: "weighted",
       projects: "all",
       bookedOnly: false,
+      sort: "name",
+      allocWeeks: 12,
     });
   });
 
@@ -103,6 +109,63 @@ describe("readAllocationFilters", () => {
       prob: "weighted",
       projects: "availability",
       bookedOnly: false,
+      sort: "name",
+      allocWeeks: 12,
     });
+  });
+
+  it("reads allocation sort and weeks", () => {
+    expect(
+      readAllocationFilters(new URLSearchParams("sort=alloc&allocWeeks=8"))
+    ).toEqual({
+      team: [],
+      role: [],
+      prob: "weighted",
+      projects: "all",
+      bookedOnly: false,
+      sort: "alloc",
+      allocWeeks: 8,
+    });
+  });
+
+  it("defaults allocWeeks to 12 when sort=alloc", () => {
+    expect(readAllocationFilters(new URLSearchParams("sort=alloc"))).toEqual({
+      team: [],
+      role: [],
+      prob: "weighted",
+      projects: "all",
+      bookedOnly: false,
+      sort: "alloc",
+      allocWeeks: 12,
+    });
+  });
+});
+
+describe("buildAllocationSearch sort params", () => {
+  it("omits default name sort", () => {
+    expect(
+      buildAllocationSearch(
+        { year: 2026, from: 1, to: 10 },
+        { sort: "name", allocWeeks: 12 }
+      )
+    ).toBe("year=2026&from=1&to=10");
+  });
+
+  it("includes alloc sort and non-default weeks", () => {
+    expect(
+      buildAllocationSearch(
+        { year: 2026, from: 1, to: 10 },
+        { sort: "alloc", allocWeeks: 8 }
+      )
+    ).toBe("year=2026&from=1&to=10&sort=alloc&allocWeeks=8");
+  });
+
+  it("omits default 12 weeks when sort=alloc", () => {
+    expect(
+      buildAllocationSearch(
+        { year: 2026, from: 1, to: 10 },
+        { sort: "alloc", allocWeeks: 12 }
+      )
+    ).toBe("year=2026&from=1&to=10&sort=alloc");
   });
 });

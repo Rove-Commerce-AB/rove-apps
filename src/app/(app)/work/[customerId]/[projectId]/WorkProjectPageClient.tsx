@@ -3519,16 +3519,27 @@ export function WorkBoardPageClient({
             plannerProjectName: result.plannerProjectName,
           };
         }}
-        onAddMember={(person) => {
-          setMembers((current) =>
-            current.some((row) => row.id === person.id)
-              ? current
-              : [...current, person]
-          );
-          void addWorkBoardMemberAction(board.id, person.id).then((result) => {
-            if (result.ok) return;
+        onAddMembers={(peopleToAdd) => {
+          if (peopleToAdd.length === 0) return;
+          setMembers((current) => {
+            const existing = new Set(current.map((row) => row.id));
+            const next = [
+              ...current,
+              ...peopleToAdd.filter((person) => !existing.has(person.id)),
+            ];
+            return next;
+          });
+          void Promise.all(
+            peopleToAdd.map((person) =>
+              addWorkBoardMemberAction(board.id, person.id)
+            )
+          ).then((results) => {
+            const failed = results.find(
+              (result): result is { ok: false; error: string } => !result.ok
+            );
+            if (!failed) return;
             setMembers(board.members);
-            setError(result.error);
+            setError(failed.error);
           });
         }}
         onRemoveMember={(person) => {
