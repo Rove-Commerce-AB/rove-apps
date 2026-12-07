@@ -284,6 +284,8 @@
   --color-app-insights-subtle: var(--color-purple-50);
   --color-app-radar: var(--color-green-600);
   --color-app-radar-subtle: var(--color-green-50);
+  --color-app-invoice: var(--color-amber-600);
+  --color-app-invoice-subtle: var(--color-amber-50);
   --panel-bg: var(--color-surface-raised);
   --panel-border: var(--color-border-default);
   --section-divider: var(--color-border-default);
@@ -386,6 +388,8 @@
   --color-app-insights-subtle: var(--color-purple-950);
   --color-app-radar: var(--color-green-400);
   --color-app-radar-subtle: var(--color-green-950);
+  --color-app-invoice: var(--color-amber-400);
+  --color-app-invoice-subtle: var(--color-amber-950);
 }
 
 /* Planner – orange accent */
@@ -519,4 +523,23 @@ html.dark[data-app="radar"] {
   --color-accent-primary-subtle: var(--color-green-950);
   --color-accent-primary-text: var(--color-green-300);
   --color-accent-focus: var(--color-green-400);
+}
+
+/* Invoice – amber accent */
+:root[data-app="invoice"] {
+  --color-accent-primary: var(--color-amber-600);
+  --color-accent-primary-hover: var(--color-amber-700);
+  --color-accent-primary-active: var(--color-amber-800);
+  --color-accent-primary-subtle: var(--color-amber-50);
+  --color-accent-primary-text: var(--color-amber-700);
+  --color-accent-focus: var(--color-amber-600);
+}
+
+html.dark[data-app="invoice"] {
+  --color-accent-primary: var(--color-amber-400);
+  --color-accent-primary-hover: var(--color-amber-300);
+  --color-accent-primary-active: var(--color-amber-200);
+  --color-accent-primary-subtle: var(--color-amber-950);
+  --color-accent-primary-text: var(--color-amber-300);
+  --color-accent-focus: var(--color-amber-400);
 }

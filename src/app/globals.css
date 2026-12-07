@@ -56,6 +56,8 @@
   --color-app-insights-subtle: var(--color-app-insights-subtle);
   --color-app-radar: var(--color-app-radar);
   --color-app-radar-subtle: var(--color-app-radar-subtle);
+  --color-app-invoice: var(--color-app-invoice);
+  --color-app-invoice-subtle: var(--color-app-invoice-subtle);
   --color-surface-page: var(--color-surface-page);
   --color-surface-default: var(--color-surface-default);
   --color-surface-subtle: var(--color-surface-subtle);

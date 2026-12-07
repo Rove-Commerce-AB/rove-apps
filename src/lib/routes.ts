@@ -46,6 +46,7 @@ export const ROUTES = {
   radarProspects: "/radar/prospects",
   radarVerticals: "/radar/verticals",
   radarJobs: "/radar/jobs",
+  invoice: "/invoice",
   work: "/work",
   workOverview: "/work/overview",
   workMine: "/work/mine",

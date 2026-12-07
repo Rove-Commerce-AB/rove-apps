@@ -8,6 +8,7 @@ export const APP_KEYS = [
   "support",
   "insights",
   "radar",
+  "invoice",
 ] as const;
 export type AppKey = (typeof APP_KEYS)[number];
 
@@ -18,6 +19,7 @@ export const APP_LABELS: Record<AppKey, string> = {
   support: "Support",
   insights: "Insights",
   radar: "Radar",
+  invoice: "Invoice",
 };
 
 export function isAppKey(value: string): value is AppKey {

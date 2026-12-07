@@ -4,6 +4,7 @@ import {
   Clock,
   MessageCircle,
   Radar,
+  Receipt,
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
@@ -18,6 +19,7 @@ export const APP_ICONS: Record<AppKey, LucideIcon> = {
   support: MessageCircle,
   insights: Sparkles,
   radar: Radar,
+  invoice: Receipt,
 };
 
 /** Display name + icon + brand tile for access lists / create flows. */
@@ -54,5 +56,10 @@ export const APP_ACCESS_ITEMS: Record<
     name: "Rove Radar",
     icon: APP_ICONS.radar,
     tileClass: APP_BRAND_BY_KEY.radar.tile,
+  },
+  invoice: {
+    name: "Rove Invoice",
+    icon: APP_ICONS.invoice,
+    tileClass: APP_BRAND_BY_KEY.invoice.tile,
   },
 };

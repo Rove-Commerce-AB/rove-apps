@@ -81,6 +81,7 @@ export function ActionPopover({
         type="button"
         data-action-popover
         aria-label={triggerAriaLabel ?? title}
+        title={triggerAriaLabel ?? title}
         aria-expanded={menu != null}
         aria-haspopup="dialog"
         className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-text-secondary transition-colors hover:bg-bg-muted hover:text-text-primary"
