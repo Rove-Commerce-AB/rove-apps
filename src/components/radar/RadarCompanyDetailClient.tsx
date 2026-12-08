@@ -552,8 +552,12 @@ export function RadarCompanyDetailClient({
                 const result = await enrichRadarCompanyBolagsverketAction(
                   company.id
                 );
-                setFeedback(result.message);
-                refresh();
+                if (!result.ok) {
+                  setError(result.message);
+                } else {
+                  setFeedback(result.message);
+                  refresh();
+                }
               } catch (e) {
                 setError(
                   e instanceof Error

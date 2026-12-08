@@ -439,10 +439,25 @@ export async function scanRadarCompanyAction(companyId: string) {
 /** Force-refresh one company from Bolagsverket (org + digital annual report). */
 export async function enrichRadarCompanyBolagsverketAction(companyId: string) {
   await requireRadarActor();
-  const result = await enrichRadarCompanyFromBolagsverket(companyId);
-  revalidateRadar();
-  revalidatePath(`${ROUTES.radarCompanies}/${companyId}`);
-  return result;
+  try {
+    const result = await enrichRadarCompanyFromBolagsverket(companyId);
+    revalidateRadar();
+    revalidatePath(`${ROUTES.radarCompanies}/${companyId}`);
+    return { ok: true as const, ...result };
+  } catch (cause) {
+    const message =
+      cause instanceof Error
+        ? cause.message
+        : "Could not refresh from Bolagsverket";
+    return {
+      ok: false as const,
+      organization: "skipped" as const,
+      financials: "error" as const,
+      message,
+      revenueSek: null,
+      profitSek: null,
+    };
+  }
 }
 
 /** Load full company detail for the companies drawer. */
