@@ -20,6 +20,11 @@ import {
   ListTableToolbar,
 } from "@/components/ListTableToolbar";
 import {
+  RadarSubNav,
+  radarCompaniesSubNav,
+} from "@/components/radar/RadarSubNav";
+import { RadarSettingsGear } from "@/components/radar/RadarSettingsGear";
+import {
   Badge,
   Button,
   DataTable,
@@ -103,6 +108,7 @@ type Props = {
   listMembers: Record<string, RadarCompanyListItem[]>;
   people: WorkPerson[];
   hubspotConfigured: boolean;
+  inTargetCount: number;
 };
 
 const HUBSPOT_DROP_ID = "__hubspot__";
@@ -149,6 +155,7 @@ export function RadarProspectsClient({
   listMembers,
   people,
   hubspotConfigured,
+  inTargetCount,
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -640,9 +647,12 @@ export function RadarProspectsClient({
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="Prospects"
+        title="Companies"
         description="Interesting companies and outreach lists — drag onto HubSpot to export."
-      />
+      >
+        <RadarSettingsGear />
+      </PageHeader>
+      <RadarSubNav items={radarCompaniesSubNav(inTargetCount)} />
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <Panel className="w-full shrink-0 lg:w-56">

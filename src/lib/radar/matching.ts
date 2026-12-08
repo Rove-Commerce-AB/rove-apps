@@ -83,10 +83,20 @@ export function buildOfferSignals(input: {
   const priority = new Set(
     RADAR_PRIORITY_TECHNOLOGIES.map((t) => t.key)
   );
-  const hits = input.technologyKeys.filter((k) => priority.has(k as never));
-  if (hits.length > 0) {
+  const hits = input.technologyKeys.filter(
+    (k) => priority.has(k as never) || k.startsWith("litium")
+  );
+  // Prefer specific Litium variant names over duplicate base "litium"
+  const litiumSpecific = hits.filter(
+    (k) => k.startsWith("litium_") || k === "litium"
+  );
+  const displayHits =
+    litiumSpecific.length > 1
+      ? hits.filter((k) => k !== "litium" || !hits.some((h) => h.startsWith("litium_")))
+      : hits;
+  if (displayHits.length > 0) {
     signals.push(
-      `Priority platform: ${hits
+      `Priority platform: ${displayHits
         .map(
           (k) =>
             RADAR_PRIORITY_TECHNOLOGIES.find((t) => t.key === k)?.name ?? k

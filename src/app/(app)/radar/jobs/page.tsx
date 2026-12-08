@@ -3,6 +3,7 @@ import {
   countRadarOrphanCompanies,
   listRadarOrphanCompanies,
 } from "@/lib/radar/companies";
+import { countRadarBolagsverketBacklog } from "@/lib/radar/bolagsverketEnrichment";
 import {
   countRadarDomainEnrichmentBacklog,
   countRadarTechScanBacklog,
@@ -22,6 +23,7 @@ export default async function RadarJobsPage() {
     orphanSample,
     techScanBacklog,
     domainEnrichmentBacklog,
+    bolagsverketBacklog,
   ] = await Promise.all([
     listRadarJobConfigs(),
     listRadarJobRuns(40),
@@ -29,6 +31,7 @@ export default async function RadarJobsPage() {
     listRadarOrphanCompanies(20),
     countRadarTechScanBacklog(),
     countRadarDomainEnrichmentBacklog(),
+    countRadarBolagsverketBacklog(),
   ]);
   return (
     <RadarJobsClient
@@ -38,6 +41,7 @@ export default async function RadarJobsPage() {
       orphanSample={orphanSample}
       techScanBacklog={techScanBacklog}
       domainEnrichmentBacklog={domainEnrichmentBacklog}
+      bolagsverketBacklog={bolagsverketBacklog}
     />
   );
 }

@@ -2,10 +2,8 @@ import "server-only";
 
 import { cloudSqlPool } from "@/lib/cloudSqlPool";
 import { addRadarDomain } from "@/lib/radar/companies";
-import {
-  hostnameCandidatesFromName,
-  resolveDomainFromName,
-} from "@/lib/radar/domainGuess";
+import { hostnameCandidatesFromName } from "@/lib/radar/domainGuess";
+import { resolveCompanyDomain } from "@/lib/radar/domainResolve";
 import { refreshCompanyCustomerMatch } from "@/lib/radar/matching";
 import { normalizeHostname } from "@/lib/radar/orgNumber";
 
@@ -62,7 +60,13 @@ export async function runDomainEnrichmentJob(options: {
            AND c.domain_lookup_at < now() - interval '30 days'
          )
        )
-     ORDER BY c.updated_at ASC
+     ORDER BY
+       EXISTS (
+         SELECT 1 FROM radar_prospects p
+         WHERE p.company_id = c.id AND p.status = 'interesting'
+       ) DESC,
+       (c.domain_lookup_status IS NULL) DESC,
+       c.updated_at ASC
      LIMIT $1`,
     [options.maxItems]
   );
@@ -114,10 +118,10 @@ export async function runDomainEnrichmentJob(options: {
         found += 1;
         processed += 1;
       } else {
-        const resolved = await resolveDomainFromName({
+        const resolved = await resolveCompanyDomain({
           name: row.name,
           organizationNumber: row.organization_number,
-          timeoutMs: 8000,
+          timeoutMs: 10000,
           delayMs: Math.min(options.delayMs, 200),
         });
 
@@ -126,7 +130,7 @@ export async function runDomainEnrichmentJob(options: {
             companyId: row.id,
             hostname: resolved.hostname,
             isPrimary: true,
-            source: "lookup",
+            source: resolved.source,
           });
           await setLookupStatus(row.id, "found");
           found += 1;

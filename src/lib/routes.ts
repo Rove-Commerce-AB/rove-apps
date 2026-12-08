@@ -40,12 +40,16 @@ export const ROUTES = {
   insightsOverview: "/insights/overview",
   radar: "/radar",
   radarOverview: "/radar/overview",
-  radarAudiences: "/radar/audiences",
   radarCompanies: "/radar/companies",
   radarSearch: "/radar/search",
   radarProspects: "/radar/prospects",
-  radarVerticals: "/radar/verticals",
+  radarSettings: "/radar/settings",
+  radarSettingsVerticals: "/radar/settings/verticals",
   radarJobs: "/radar/jobs",
+  /** @deprecated Prefer radarSettings; kept for redirects. */
+  radarAudiences: "/radar/audiences",
+  /** @deprecated Prefer radarSettingsVerticals; kept for redirects. */
+  radarVerticals: "/radar/verticals",
   invoice: "/invoice",
   work: "/work",
   workOverview: "/work/overview",

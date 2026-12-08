@@ -35,7 +35,7 @@ export default async function RadarOverviewPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Companies" value={companies.length} href={ROUTES.radarCompanies} />
-        <StatCard label="Active target groups" value={activeAudiences} href={ROUTES.radarAudiences} />
+        <StatCard label="Active target groups" value={activeAudiences} href={ROUTES.radarSettings} />
         <StatCard label="Interesting prospects" value={interesting} href={ROUTES.radarProspects} />
         <StatCard label="With technology" value={withTech} href={ROUTES.radarCompanies} />
       </div>
@@ -53,7 +53,7 @@ export default async function RadarOverviewPage() {
             <h2 className="text-heading-m text-text-primary">Quick links</h2>
             <ul className="flex flex-col gap-2 text-sm">
               <li>
-                <Link className="text-text-link" href={ROUTES.radarAudiences}>
+                <Link className="text-text-link" href={ROUTES.radarSettings}>
                   Manage target groups
                 </Link>
               </li>
@@ -63,7 +63,7 @@ export default async function RadarOverviewPage() {
                 </Link>
               </li>
               <li>
-                <Link className="text-text-link" href={ROUTES.radarVerticals}>
+                <Link className="text-text-link" href={ROUTES.radarSettingsVerticals}>
                   Compare verticals
                 </Link>
               </li>

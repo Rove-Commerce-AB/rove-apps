@@ -286,12 +286,15 @@ export function DetailFieldStack({
 export function DrawerSection({
   title,
   hint,
+  action,
   children,
   first = false,
   className = "",
 }: {
   title?: string;
   hint?: string;
+  /** Optional trailing control (e.g. Refresh / Scan). */
+  action?: React.ReactNode;
   children: React.ReactNode;
   /** Omit top border / use top padding for the first block in a drawer tab. */
   first?: boolean;
@@ -305,14 +308,21 @@ export function DrawerSection({
           : "border-t border-border-subtle px-6 py-3"
       } ${className}`.trim()}
     >
-      {title ? (
-        <div className="mb-1.5 flex min-w-0 items-baseline gap-2">
-          <h3 className="text-[12px] font-medium text-text-secondary">{title}</h3>
-          {hint ? (
-            <span className="truncate text-[11px] text-text-tertiary">
-              {hint}
-            </span>
-          ) : null}
+      {title || action ? (
+        <div className="mb-1.5 flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            {title ? (
+              <h3 className="text-[12px] font-medium text-text-secondary">
+                {title}
+              </h3>
+            ) : null}
+            {hint ? (
+              <span className="truncate text-[11px] text-text-tertiary">
+                {hint}
+              </span>
+            ) : null}
+          </div>
+          {action ? <div className="shrink-0">{action}</div> : null}
         </div>
       ) : null}
       {children}
@@ -335,8 +345,8 @@ export function DrawerFieldRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3 py-1.5">
-      <span className="inline-flex w-36 shrink-0 items-center gap-1 text-[13px] text-text-secondary">
+    <div className="flex items-start gap-3 py-1.5">
+      <span className="inline-flex w-36 shrink-0 items-center gap-1 pt-0.5 text-[13px] text-text-secondary">
         {label}
         {info ? <FieldInfoTip text={info} /> : null}
       </span>

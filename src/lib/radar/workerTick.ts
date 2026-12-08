@@ -1,6 +1,10 @@
 import "server-only";
 
 import { cloudSqlPool } from "@/lib/cloudSqlPool";
+import {
+  countRadarBolagsverketBacklog,
+  runBolagsverketEnrichmentJob,
+} from "@/lib/radar/bolagsverketEnrichment";
 import { runCompanyBulkImport } from "@/lib/radar/bulk/importBulk";
 import { runDomainEnrichmentJob } from "@/lib/radar/domainEnrichment";
 import { runScbDirectorySync } from "@/lib/radar/scb/directorySync";
@@ -22,9 +26,10 @@ const SCHEDULE_LOOP_BUDGET_MS = Number(
   process.env.RADAR_WORKER_BUDGET_MS ?? 12 * 60 * 1000
 );
 
-/** Nightly pipeline order: import companies, then enrich domains, then tech scan. */
+/** Nightly pipeline: import → Bolagsverket → domains → tech scan. */
 const NIGHTLY_PIPELINE: RadarJobType[] = [
   "company_import",
+  "bolagsverket_enrichment",
   "domain_enrichment",
   "tech_scan",
 ];
@@ -45,6 +50,10 @@ async function scheduledJobHasBacklog(
     }
     case "domain_enrichment": {
       const backlog = await countRadarDomainEnrichmentBacklog();
+      return backlog.eligibleNow > 0;
+    }
+    case "bolagsverket_enrichment": {
+      const backlog = await countRadarBolagsverketBacklog();
       return backlog.eligibleNow > 0;
     }
     case "company_import":
@@ -115,16 +124,48 @@ async function runDomainEnrichment(
   };
 }
 
+async function runBolagsverketEnrichment(
+  runId: string,
+  maxItems: number,
+  delayMs: number
+): Promise<{ processed: number; errors: number; message: string }> {
+  const result = await runBolagsverketEnrichmentJob({
+    maxItems,
+    delayMs,
+    isPaused: () => isJobPaused("bolagsverket_enrichment"),
+    onProgress: async (progress) => {
+      await updateRadarJobRunProgress(runId, {
+        message: progress.message,
+        processedCount: progress.processed,
+        errorCount: progress.errors,
+      });
+    },
+  });
+  return {
+    processed: result.processed,
+    errors: result.errors,
+    message: result.message,
+  };
+}
+
 async function runTechScan(
   runId: string,
   maxItems: number,
   delayMs: number
 ): Promise<{ processed: number; errors: number; message: string }> {
   const { rows } = await cloudSqlPool.query<{ id: string }>(
-    `SELECT id FROM radar_domains
-     WHERE scan_status IN ('pending', 'failed')
-        OR last_scanned_at IS NULL
-     ORDER BY last_scanned_at NULLS FIRST, created_at ASC
+    `SELECT d.id
+     FROM radar_domains d
+     WHERE d.scan_status IN ('pending', 'failed')
+        OR d.last_scanned_at IS NULL
+     ORDER BY
+       EXISTS (
+         SELECT 1 FROM radar_prospects p
+         WHERE p.company_id = d.company_id AND p.status = 'interesting'
+       ) DESC,
+       CASE d.scan_status WHEN 'pending' THEN 0 ELSE 1 END,
+       d.last_scanned_at NULLS FIRST,
+       d.created_at ASC
      LIMIT $1`,
     [maxItems]
   );
@@ -201,6 +242,12 @@ async function executeJobType(
   switch (jobType) {
     case "company_import":
       return runCompanyImport(runId, config.max_items_per_run);
+    case "bolagsverket_enrichment":
+      return runBolagsverketEnrichment(
+        runId,
+        config.max_items_per_run,
+        config.request_delay_ms
+      );
     case "domain_enrichment":
       return runDomainEnrichment(
         runId,
@@ -295,7 +342,7 @@ async function executeClaimedRun(
 
 /**
  * One worker tick.
- * - Nightly (`enqueueScheduled`): runs import → domain → tech in order, chunking
+ * - Nightly (`enqueueScheduled`): runs import → Bolagsverket → domain → tech in order, chunking
  *   each stage until backlog is clear or the time budget is hit. SCB directory
  *   sync is never looped here (weekend Cloud Run Job).
  * - Manual queue drain: claims any queued run FIFO without starting new schedule.
@@ -312,7 +359,7 @@ export async function runRadarWorkerTick(options?: {
 
   if (enqueueScheduled) {
     details.push(
-      "Nightly pipeline: company_import → domain_enrichment → tech_scan"
+      "Nightly pipeline: company_import → bolagsverket_enrichment → domain_enrichment → tech_scan"
     );
 
     for (const jobType of NIGHTLY_PIPELINE) {

@@ -18,6 +18,14 @@ describe("companyNameTokens / slugs", () => {
     expect(slugs).toContain("nordic-trade");
     expect(slugs).toContain("nordic");
   });
+
+  it("strips Holding AB and keeps brand tokens", () => {
+    const tokens = companyNameTokens("Akademibokhandeln Holding AB");
+    expect(tokens).toEqual(["akademibokhandeln"]);
+    expect(companyNameSlugs("Akademibokhandeln Holding AB")).toContain(
+      "akademibokhandeln"
+    );
+  });
 });
 
 describe("hostnameCandidatesFromName", () => {

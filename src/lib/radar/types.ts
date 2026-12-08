@@ -6,6 +6,7 @@ export const RADAR_FINANCIALS_ORIGINS = [
   "demo",
   "licensed",
   "scb",
+  "bolagsverket",
 ] as const;
 export type RadarFinancialsOrigin = (typeof RADAR_FINANCIALS_ORIGINS)[number];
 
@@ -17,6 +18,7 @@ export type RadarProspectStatus = (typeof RADAR_PROSPECT_STATUSES)[number];
 
 export const RADAR_JOB_TYPES = [
   "company_import",
+  "bolagsverket_enrichment",
   "domain_enrichment",
   "tech_scan",
   "scb_directory_sync",
@@ -35,6 +37,14 @@ export type RadarJobRunStatus = (typeof RADAR_JOB_RUN_STATUSES)[number];
 
 export const RADAR_PRIORITY_TECHNOLOGIES = [
   { key: "litium", name: "Litium", category: "ecommerce" },
+  {
+    key: "litium_8_react",
+    name: "Litium 8 React Accelerator",
+    category: "ecommerce",
+  },
+  { key: "litium_8_mvc", name: "Litium 8 MVC", category: "ecommerce" },
+  { key: "litium_8", name: "Litium 8", category: "ecommerce" },
+  { key: "litium_7", name: "Litium 7", category: "ecommerce" },
   { key: "norce", name: "Norce", category: "ecommerce" },
   { key: "optimizely", name: "Optimizely", category: "ecommerce" },
   { key: "shopify", name: "Shopify", category: "ecommerce" },
@@ -45,6 +55,7 @@ export const RADAR_PRIORITY_TECHNOLOGIES = [
 
 export const RADAR_JOB_LABELS: Record<RadarJobType, string> = {
   company_import: "Import matching companies",
+  bolagsverket_enrichment: "Bolagsverket enrichment",
   domain_enrichment: "Domain enrichment",
   tech_scan: "Technology scan",
   scb_directory_sync: "SCB directory sync",
@@ -79,6 +90,9 @@ export type RadarCompanyListItem = {
   sni_description: string | null;
   employee_count: number | null;
   revenue_sek: number | null;
+  profit_sek: number | null;
+  operating_profit_sek: number | null;
+  financials_period_end: string | null;
   oms_kl: number | null;
   oms_kl_label: string | null;
   anst_kl: number | null;
@@ -109,6 +123,7 @@ export type RadarDomain = {
   last_fetched_at: string | null;
   last_scanned_at: string | null;
   scan_status: string;
+  scan_error: string | null;
 };
 
 export type RadarTechnology = {
@@ -125,14 +140,31 @@ export type RadarTechnology = {
   hostname: string | null;
 };
 
+export type RadarCompanyContact = {
+  id: string;
+  name: string | null;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  source: string;
+};
+
 export type RadarCompanyDetail = RadarCompanyListItem & {
   legal_form: string | null;
   municipality: string | null;
   source_ref: string | null;
   source_fetched_at: string | null;
+  activity_description: string | null;
+  is_operating: boolean | null;
+  registration_date: string | null;
+  bolagsverket_status: string | null;
+  bolagsverket_fetched_at: string | null;
+  financials_status: string | null;
+  financials_fetched_at: string | null;
   notes_prospect: string | null;
   domains: RadarDomain[];
   technologies_detail: RadarTechnology[];
+  contacts: RadarCompanyContact[];
   offer_signals: string[];
 };
 

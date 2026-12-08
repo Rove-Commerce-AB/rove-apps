@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireInvoiceActor } from "@/lib/invoiceActor";
 import {
+  deleteInvoice,
   deleteInvoiceLine,
   ensureInvoice,
   fetchCustomerNotesForMonth,
@@ -604,6 +605,12 @@ export async function removeInvoiceLine(lineId: string): Promise<void> {
   await requireInvoiceActor();
   const ok = await deleteInvoiceLine(lineId);
   if (!ok) throw new Error("Line not found");
+}
+
+export async function removeInvoice(invoiceId: string): Promise<void> {
+  await requireInvoiceActor();
+  const ok = await deleteInvoice(invoiceId);
+  if (!ok) throw new Error("Invoice not found");
 }
 
 export async function addCustomerToMonth(input: {

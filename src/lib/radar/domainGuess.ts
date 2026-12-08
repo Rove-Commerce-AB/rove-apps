@@ -1,11 +1,21 @@
 /** Pure helpers: company name → hostname candidates + page validation. */
 
+import { fetchRadarUrl } from "@/lib/radar/radarHttp";
+
 const LEGAL_SUFFIXES = [
   "aktiebolag",
   "handelsbolag",
   "kommanditbolag",
   "ekonomisk forening",
   "ekonomisk förening",
+  "holding ab",
+  "holding",
+  "group ab",
+  "group",
+  "sweden ab",
+  "sweden",
+  "sverige ab",
+  "sverige",
   "ab",
   "hb",
   "kb",
@@ -65,6 +75,13 @@ export function companyNameSlugs(name: string): string[] {
   if (tokens.length > 1) {
     const hyphen = tokens.join("-");
     if (hyphen.length >= 3) slugs.add(hyphen);
+  }
+  // First two tokens (e.g. akademibokhandeln from longer legal names)
+  if (tokens.length > 2) {
+    const firstTwo = tokens.slice(0, 2).join("");
+    const firstTwoHyphen = tokens.slice(0, 2).join("-");
+    if (firstTwo.length >= 3) slugs.add(firstTwo);
+    if (firstTwoHyphen.length >= 3) slugs.add(firstTwoHyphen);
   }
   // First token alone if distinctive enough and multi-word
   if (tokens.length > 1 && tokens[0]!.length >= 4) {
@@ -130,71 +147,55 @@ export type DomainProbeResult = {
   ok: boolean;
   finalHostname: string | null;
   status: number | null;
+  failReason?: string;
 };
 
 /**
- * Fetch homepage and validate it mentions the company.
- * Follows redirects; returns final hostname if different (www stripped).
+ * Fetch homepage (apex + www) and validate it mentions the company.
+ * Follows redirects; returns final hostname with www stripped.
  */
 export async function probeHostnameForCompany(
   hostname: string,
   company: { name: string; organizationNumber: string },
   options?: { timeoutMs?: number; userAgent?: string }
 ): Promise<DomainProbeResult> {
-  const timeoutMs = options?.timeoutMs ?? 8000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`https://${hostname}`, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent":
-          options?.userAgent ??
-          "RoveRadarBot/0.1 (+https://rove.se; market-research)",
-        Accept: "text/html,application/xhtml+xml",
-      },
-    });
-    if (!res.ok) {
-      return {
-        hostname,
-        ok: false,
-        finalHostname: null,
-        status: res.status,
-      };
-    }
-    const html = await res.text();
-    if (!htmlMatchesCompany(html, company)) {
-      return {
-        hostname,
-        ok: false,
-        finalHostname: null,
-        status: res.status,
-      };
-    }
-    let finalHost = hostname;
-    try {
-      const u = new URL(res.url);
-      finalHost = u.hostname.replace(/^www\./, "");
-    } catch {
-      /* keep candidate */
-    }
-    return {
-      hostname,
-      ok: true,
-      finalHostname: finalHost,
-      status: res.status,
-    };
-  } catch {
+  const result = await fetchRadarUrl({
+    hostname,
+    path: "/",
+    timeoutMs: options?.timeoutMs ?? 10000,
+    ...(options?.userAgent ? { userAgent: options.userAgent } : {}),
+  });
+  if (!result.ok) {
     return {
       hostname,
       ok: false,
       finalHostname: null,
-      status: null,
+      status: result.status,
+      failReason: result.detail,
     };
-  } finally {
-    clearTimeout(timer);
   }
+  if (!htmlMatchesCompany(result.html, company)) {
+    return {
+      hostname,
+      ok: false,
+      finalHostname: null,
+      status: result.status,
+      failReason: "HTML did not match company",
+    };
+  }
+  let finalHost = hostname.replace(/^www\./i, "");
+  try {
+    const u = new URL(result.finalUrl);
+    finalHost = u.hostname.replace(/^www\./i, "");
+  } catch {
+    /* keep candidate */
+  }
+  return {
+    hostname,
+    ok: true,
+    finalHostname: finalHost,
+    status: result.status,
+  };
 }
 
 /** Try candidates in order; return first validated hostname. */

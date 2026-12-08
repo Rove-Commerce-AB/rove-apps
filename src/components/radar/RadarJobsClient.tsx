@@ -37,6 +37,12 @@ type Props = {
     waitingDomains: number;
   };
   domainEnrichmentBacklog: { withoutDomain: number; eligibleNow: number };
+  bolagsverketBacklog: {
+    neverFetched: number;
+    stale: number;
+    financialsPending: number;
+    eligibleNow: number;
+  };
 };
 
 type FeedbackTone = "info" | "success" | "error" | "warning";
@@ -191,6 +197,7 @@ export function RadarJobsClient({
   orphanSample,
   techScanBacklog,
   domainEnrichmentBacklog,
+  bolagsverketBacklog,
 }: Props) {
   const router = useRouter();
   const [configs, setConfigs] = useState(initialConfigs);
@@ -503,8 +510,17 @@ export function RadarJobsClient({
                             }.`
                           : config.job_type === "company_import"
                             ? `Imports companies that match active target groups (up to ${config.max_items_per_run} per batch). With Schedule on, the nightly worker loops while a batch fills completely.`
-                            : `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`}
+                            : config.job_type === "bolagsverket_enrichment"
+                              ? `Fetches legal entity data and digital annual-report figures (revenue, profit) from Bolagsverket (up to ${config.max_items_per_run} companies per batch, ~60/min). With Schedule on, runs in the nightly pipeline after company import; loops until the backlog is clear or time runs out.`
+                              : `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`}
                     </p>
+                    {config.job_type === "bolagsverket_enrichment" ? (
+                      <p className="text-sm text-text-primary">
+                        {bolagsverketBacklog.eligibleNow === 0
+                          ? "No companies waiting for Bolagsverket enrichment."
+                          : `${bolagsverketBacklog.eligibleNow.toLocaleString("en-US")} ready now · ${bolagsverketBacklog.neverFetched.toLocaleString("en-US")} never fetched · ${bolagsverketBacklog.stale.toLocaleString("en-US")} stale org · ${bolagsverketBacklog.financialsPending.toLocaleString("en-US")} need financials.`}
+                      </p>
+                    ) : null}
                     {config.job_type === "domain_enrichment" ? (
                       <p className="text-sm text-text-primary">
                         {domainEnrichmentBacklog.withoutDomain === 0

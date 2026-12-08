@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -26,6 +27,8 @@ import {
   ListSearchInput,
   ListTableToolbar,
 } from "@/components/ListTableToolbar";
+import { RadarCompanyDrawer } from "@/components/radar/RadarCompanyDrawer";
+import { RadarSettingsGear } from "@/components/radar/RadarSettingsGear";
 import {
   Badge,
   DataTable,
@@ -44,13 +47,19 @@ import { compareTextSv } from "@/lib/sort";
 import type {
   RadarAudience,
   RadarCompanyListItem,
+  RadarProspectList,
   RadarProspectStatus,
 } from "@/lib/radar/types";
+import {
+  RadarSubNav,
+  radarCompaniesSubNav,
+} from "@/components/radar/RadarSubNav";
 import { ROUTES } from "@/lib/routes";
 
 type Props = {
   companies: RadarCompanyListItem[];
   audiences: RadarAudience[];
+  lists: RadarProspectList[];
 };
 
 type GroupBy = "none" | "county" | "sni" | "turnover" | "audience" | "prospect";
@@ -58,7 +67,8 @@ type SortKey =
   | "name"
   | "county"
   | "sni"
-  | "turnover"
+  | "revenue"
+  | "profit"
   | "employees"
   | "domain"
   | "technology"
@@ -81,6 +91,65 @@ function turnoverLabel(company: RadarCompanyListItem): string {
     return stripOmsattningsklassKodPrefix(company.oms_kl_label);
   }
   return "Unknown";
+}
+
+/** Compact SEK for table cells (e.g. 12,4 Mkr). */
+function formatSekCompact(sek: number): string {
+  const abs = Math.abs(sek);
+  const sign = sek < 0 ? "−" : "";
+  if (abs >= 1_000_000) {
+    const millions = abs / 1_000_000;
+    return `${sign}${millions.toLocaleString("sv-SE", {
+      maximumFractionDigits: millions >= 100 ? 0 : 1,
+    })} Mkr`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}${Math.round(abs / 1_000).toLocaleString("sv-SE")} tkr`;
+  }
+  return `${sign}${Math.round(abs).toLocaleString("sv-SE")} kr`;
+}
+
+function formatSekFull(sek: number): string {
+  return `${sek.toLocaleString("sv-SE")} SEK`;
+}
+
+function financialsYear(company: RadarCompanyListItem): string | null {
+  const year = company.financials_period_end?.slice(0, 4);
+  return year || null;
+}
+
+function revenueCell(company: RadarCompanyListItem): {
+  label: string;
+  title: string;
+} | null {
+  if (company.revenue_sek != null) {
+    const year = financialsYear(company);
+    return {
+      label: formatSekCompact(company.revenue_sek),
+      title: year
+        ? `${formatSekFull(company.revenue_sek)} (${year})`
+        : formatSekFull(company.revenue_sek),
+    };
+  }
+  if (company.oms_kl != null || company.oms_kl_label) {
+    const label = turnoverLabel(company);
+    return { label, title: `SCB class · ${label}` };
+  }
+  return null;
+}
+
+function profitCell(company: RadarCompanyListItem): {
+  label: string;
+  title: string;
+} | null {
+  if (company.profit_sek == null) return null;
+  const year = financialsYear(company);
+  return {
+    label: formatSekCompact(company.profit_sek),
+    title: year
+      ? `${formatSekFull(company.profit_sek)} (${year})`
+      : formatSekFull(company.profit_sek),
+  };
 }
 
 function employeesLabel(company: RadarCompanyListItem): string | null {
@@ -406,7 +475,7 @@ function TechCell({
       const result = await scanRadarCompanyAction(companyId);
       onScanned(result.technologies);
       if (result.scan_status === "failed") {
-        setError("Scan failed");
+        setError(result.scan_error ?? "Scan failed");
       } else if (result.technologies.length === 0) {
         setNotFound(true);
       }
@@ -652,8 +721,13 @@ function GroupByControl({
   );
 }
 
-export function RadarCompaniesClient({ companies, audiences }: Props) {
+export function RadarCompaniesClient({
+  companies,
+  audiences,
+  lists,
+}: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [search, setSearch] = useState("");
   const [audienceFilterIds, setAudienceFilterIds] = useState<string[]>([]);
   const [sniFilterIds, setSniFilterIds] = useState<string[]>([]);
@@ -676,6 +750,37 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
   >({});
   const [markingInteresting, setMarkingInteresting] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState<string | null>(null);
+  const [drawerCompanyId, setDrawerCompanyId] = useState<string | null>(
+    () => searchParams.get("company")
+  );
+
+  const openCompanyDrawer = useCallback(
+    (companyId: string) => {
+      setDrawerCompanyId(companyId);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("company", companyId);
+      router.replace(`${ROUTES.radarCompanies}?${params.toString()}`, {
+        scroll: false,
+      });
+    },
+    [router, searchParams]
+  );
+
+  const closeCompanyDrawer = useCallback(() => {
+    setDrawerCompanyId(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("company");
+    const qs = params.toString();
+    router.replace(
+      qs ? `${ROUTES.radarCompanies}?${qs}` : ROUTES.radarCompanies,
+      { scroll: false }
+    );
+  }, [router, searchParams]);
+
+  useEffect(() => {
+    const fromUrl = searchParams.get("company");
+    setDrawerCompanyId(fromUrl);
+  }, [searchParams]);
 
   const rows = useMemo(
     () =>
@@ -832,8 +937,19 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
         case "sni":
           cmp = compareTextSv(a.sni_code ?? "", b.sni_code ?? "");
           break;
-        case "turnover":
-          cmp = (a.oms_kl ?? -1) - (b.oms_kl ?? -1);
+        case "revenue": {
+          const aRev = a.revenue_sek;
+          const bRev = b.revenue_sek;
+          if (aRev != null || bRev != null) {
+            cmp = (aRev ?? -1) - (bRev ?? -1);
+          } else {
+            cmp = (a.oms_kl ?? -1) - (b.oms_kl ?? -1);
+          }
+          break;
+        }
+        case "profit":
+          cmp = (a.profit_sek ?? Number.NEGATIVE_INFINITY) -
+            (b.profit_sek ?? Number.NEGATIVE_INFINITY);
           break;
         case "employees":
           cmp = (a.anst_kl ?? -1) - (b.anst_kl ?? -1);
@@ -1071,7 +1187,12 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
           <Link
             href={`${ROUTES.radarCompanies}/${c.id}`}
             className="min-w-0 truncate text-[13px] font-medium text-text-link"
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              openCompanyDrawer(c.id);
+            }}
           >
             {c.name}
           </Link>
@@ -1109,7 +1230,7 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
       header: "SNI",
       sortable: true,
       secondary: true,
-      width: "22%",
+      width: "17%",
       cell: (c) => {
         const { code, label } = formatSniDisplay(c);
         if (!code) return null;
@@ -1151,22 +1272,49 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
       },
     },
     {
-      id: "turnover",
-      header: "Turnover",
+      id: "revenue",
+      header: "Revenue",
       sortable: true,
       secondary: true,
-      width: "12%",
-      cell: (c) =>
-        c.oms_kl != null || c.oms_kl_label ? (
-          <span className="truncate text-[13px]">{turnoverLabel(c)}</span>
-        ) : null,
+      width: "9%",
+      cell: (c) => {
+        const cell = revenueCell(c);
+        if (!cell) return null;
+        return (
+          <span
+            className="block truncate tabular-nums text-[13px]"
+            title={cell.title}
+          >
+            {cell.label}
+          </span>
+        );
+      },
+    },
+    {
+      id: "profit",
+      header: "Profit",
+      sortable: true,
+      secondary: true,
+      width: "8%",
+      cell: (c) => {
+        const cell = profitCell(c);
+        if (!cell) return null;
+        return (
+          <span
+            className="block truncate tabular-nums text-[13px]"
+            title={cell.title}
+          >
+            {cell.label}
+          </span>
+        );
+      },
     },
     {
       id: "technology",
       header: "Tech",
       sortable: true,
       secondary: true,
-      width: "10%",
+      width: "9%",
       cell: (c) => (
         <TechCell
           companyId={c.id}
@@ -1250,8 +1398,11 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Companies"
-        description="Imported companies with domains, technologies, and Rove customer match."
-      />
+        description="Companies imported from your target groups — domains, technologies, and Rove customer match."
+      >
+        <RadarSettingsGear />
+      </PageHeader>
+      <RadarSubNav items={radarCompaniesSubNav(companies.length)} />
 
       <div>
         <ListTableToolbar
@@ -1391,6 +1542,13 @@ export function RadarCompaniesClient({ companies, audiences }: Props) {
           </div>
         )}
       </div>
+
+      <RadarCompanyDrawer
+        companyId={drawerCompanyId}
+        lists={lists}
+        onClose={closeCompanyDrawer}
+        onDeleted={() => router.refresh()}
+      />
     </div>
   );
 }

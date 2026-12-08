@@ -6,15 +6,24 @@ import {
   addSearchHitAsProspectAction,
   guessDomainForSearchHitAction,
 } from "@/app/(app)/radar/actions";
+import {
+  RadarSubNav,
+  radarCompaniesSubNav,
+} from "@/components/radar/RadarSubNav";
+import { RadarSettingsGear } from "@/components/radar/RadarSettingsGear";
 import { Badge, Button, PageHeader, Panel } from "@/components/ui";
 import type { RadarSearchHit } from "@/lib/radar/types";
 import { ROUTES } from "@/lib/routes";
 
 type Props = {
   initialDirectoryCount: number;
+  inTargetCount: number;
 };
 
-export function RadarSearchClient({ initialDirectoryCount }: Props) {
+export function RadarSearchClient({
+  initialDirectoryCount,
+  inTargetCount,
+}: Props) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<RadarSearchHit[]>([]);
   const [directoryCount, setDirectoryCount] = useState(initialDirectoryCount);
@@ -134,11 +143,14 @@ export function RadarSearchClient({ initialDirectoryCount }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <PageHeader
-        title="Search"
-        description="Search the SCB company directory by name or organization number. Add hits as prospects."
-      />
+        title="Companies"
+        description="Search the full SCB company directory — outside your target groups. Add hits as prospects."
+      >
+        <RadarSettingsGear />
+      </PageHeader>
+      <RadarSubNav items={radarCompaniesSubNav(inTargetCount)} />
 
       <Panel>
         <div className="flex flex-col gap-3 p-4">

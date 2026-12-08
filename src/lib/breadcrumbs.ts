@@ -165,8 +165,16 @@ export function breadcrumbsForPathname(
     ) {
       return [root, radar, { label: "Overview" }];
     }
-    if (pathname.startsWith(ROUTES.radarAudiences)) {
-      return [root, radar, { label: "Target groups" }];
+    if (pathname.startsWith(ROUTES.radarSettings)) {
+      if (pathname.startsWith(ROUTES.radarSettingsVerticals)) {
+        return [
+          root,
+          radar,
+          { label: "Settings", href: ROUTES.radarSettings },
+          { label: "Verticals" },
+        ];
+      }
+      return [root, radar, { label: "Settings" }];
     }
     if (pathname.startsWith(ROUTES.radarCompanies)) {
       const detail =
@@ -184,13 +192,20 @@ export function breadcrumbsForPathname(
       return [root, radar, { label: "Companies" }];
     }
     if (pathname.startsWith(ROUTES.radarSearch)) {
-      return [root, radar, { label: "Search" }];
+      return [
+        root,
+        radar,
+        { label: "Companies", href: ROUTES.radarCompanies },
+        { label: "Search" },
+      ];
     }
     if (pathname.startsWith(ROUTES.radarProspects)) {
-      return [root, radar, { label: "Prospects" }];
-    }
-    if (pathname.startsWith(ROUTES.radarVerticals)) {
-      return [root, radar, { label: "Verticals" }];
+      return [
+        root,
+        radar,
+        { label: "Companies", href: ROUTES.radarCompanies },
+        { label: "Prospects" },
+      ];
     }
     if (pathname.startsWith(ROUTES.radarJobs)) {
       return [root, radar, { label: "Jobs" }];

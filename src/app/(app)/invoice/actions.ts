@@ -6,6 +6,7 @@ import {
   addManualInvoiceLine,
   copyInvoiceToNextMonth,
   getInvoiceMonthView,
+  removeInvoice,
   removeInvoiceLine,
   saveInvoiceInternalNote,
   saveInvoiceLine,
@@ -148,6 +149,22 @@ export async function removeInvoiceLineAction(
     return {
       ok: false as const,
       error: error instanceof Error ? error.message : "Could not remove line",
+    };
+  }
+}
+
+export async function removeInvoiceAction(
+  invoiceId: string,
+  year: number,
+  month: number
+) {
+  try {
+    await removeInvoice(invoiceId);
+    return { ok: true as const, view: await getInvoiceMonthView(year, month) };
+  } catch (error) {
+    return {
+      ok: false as const,
+      error: error instanceof Error ? error.message : "Could not remove invoice",
     };
   }
 }

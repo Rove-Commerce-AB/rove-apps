@@ -682,6 +682,8 @@ export function Sidebar({
     }
     if (appKeys.includes("radar") && !isCustomerUser) {
       hrefs.push(ROUTES.radarOverview);
+      hrefs.push(ROUTES.radarCompanies);
+      hrefs.push(ROUTES.radarJobs);
     }
     if (appKeys.includes("invoice") && !isCustomerUser) {
       hrefs.push(ROUTES.invoice);
@@ -1091,43 +1093,15 @@ export function Sidebar({
                 onNavigate={markPending}
               />
               <NavLink
-                href={ROUTES.radarSearch}
-                label="Search"
-                pathname={activePath}
-                indent
-                activeMatch="prefix"
-                onNavigate={markPending}
-              />
-              <NavLink
-                href={ROUTES.radarAudiences}
-                label="Target groups"
-                pathname={activePath}
-                indent
-                activeMatch="prefix"
-                onNavigate={markPending}
-              />
-              <NavLink
                 href={ROUTES.radarCompanies}
                 label="Companies"
                 pathname={activePath}
                 indent
-                activeMatch="prefix"
-                onNavigate={markPending}
-              />
-              <NavLink
-                href={ROUTES.radarProspects}
-                label="Prospects"
-                pathname={activePath}
-                indent
-                activeMatch="prefix"
-                onNavigate={markPending}
-              />
-              <NavLink
-                href={ROUTES.radarVerticals}
-                label="Verticals"
-                pathname={activePath}
-                indent
-                activeMatch="prefix"
+                active={
+                  pathMatches(activePath, ROUTES.radarCompanies, "prefix") ||
+                  pathMatches(activePath, ROUTES.radarProspects, "prefix") ||
+                  pathMatches(activePath, ROUTES.radarSearch, "prefix")
+                }
                 onNavigate={markPending}
               />
               <NavLink

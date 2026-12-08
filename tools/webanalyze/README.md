@@ -22,3 +22,21 @@ RADAR_WEBANALYZE_APPS=C:/Projects/roveplanner/tools/webanalyze/technologies.json
 4. Restart `npm run dev`.
 
 Cloud Run images install the Linux binary and `technologies.json` in the Dockerfile.
+
+## Related Radar enrichment env (Fas 1–2)
+
+Optional — jobs degrade gracefully when unset:
+
+```
+# Fas 1: Gemini on HTML (uses existing Vertex ADC). Set to 0 to disable.
+RADAR_GEMINI_ENRICHMENT=1
+
+# Fas 2: Serper Google search for domain candidates (only after heuristic miss)
+RADAR_SERPER_API_KEY=
+
+# Fas 2: Browserless HTML render when fetch is blocked (429/checkpoint)
+RADAR_BROWSERLESS_TOKEN=
+# RADAR_BROWSERLESS_URL=https://chrome.browserless.io
+```
+
+SQL: `scripts/20261208_radar_enrichment_fas12.sql` (contacts + domain source `search`).

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { createPortal } from "react-dom";
+import { MoreHorizontal, Plus } from "lucide-react";
 import {
   createRadarAudienceAction,
   deleteRadarAudienceAction,
@@ -18,7 +19,6 @@ import {
   EmptyState,
   ModalTextInput,
   PageHeader,
-  Panel,
 } from "@/components/ui";
 import {
   formatOmsattningsklassOption,
@@ -33,6 +33,10 @@ import type { RadarAudience } from "@/lib/radar/types";
 
 type Props = {
   audiences: RadarAudience[];
+  /** When true, skip page header (used under Radar Settings). */
+  hideHeader?: boolean;
+  /** Called after create/update/delete so a parent drawer can reload. */
+  onChanged?: () => void;
 };
 
 type FormState = {
@@ -93,7 +97,11 @@ function formatCountiesSummary(counties: string[]): string {
   return normalized.length === 0 ? "Any" : normalized.join(", ");
 }
 
-export function RadarAudiencesClient({ audiences }: Props) {
+export function RadarAudiencesClient({
+  audiences,
+  hideHeader = false,
+  onChanged,
+}: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState<RadarAudience | "new" | null>(null);
@@ -101,6 +109,10 @@ export function RadarAudiencesClient({ audiences }: Props) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
+  const [menuForId, setMenuForId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(
+    null
+  );
 
   const sniOptions = useMemo(
     () =>
@@ -135,8 +147,37 @@ export function RadarAudiencesClient({ audiences }: Props) {
     setForm(formFromAudience(editing));
   }, [editing]);
 
+  useEffect(() => {
+    if (!menuForId) return;
+    function onDoc(e: MouseEvent) {
+      const t = e.target as Element | null;
+      if (t?.closest?.("[data-audience-menu]")) return;
+      setMenuForId(null);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMenuForId(null);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuForId]);
+
   function refresh() {
+    onChanged?.();
     startTransition(() => router.refresh());
+  }
+
+  function audienceMeta(a: RadarAudience): string {
+    const parts = [
+      a.sni_prefixes.length ? `SNI ${a.sni_prefixes.join(", ")}` : null,
+      `Turnover ${formatOmsKlSummary(a.oms_kl_codes)}`,
+      formatCountiesSummary(a.counties),
+      `${a.company_count.toLocaleString("en-US")} companies`,
+    ].filter(Boolean);
+    return parts.join(" · ");
   }
 
   function openForm(target: RadarAudience | "new") {
@@ -209,14 +250,25 @@ export function RadarAudiencesClient({ audiences }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Target groups"
-        description="Define who Radar should collect. Only active target groups are processed by import jobs. Leave turnover class or counties empty for Any."
-      >
-        <Button size="sm" onClick={() => openForm("new")}>
-          <Plus className="h-4 w-4" aria-hidden /> Add target group
-        </Button>
-      </PageHeader>
+      {hideHeader ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-text-secondary">
+            Only active groups are imported. Empty turnover/counties = Any.
+          </p>
+          <Button size="sm" onClick={() => openForm("new")}>
+            <Plus className="h-4 w-4" aria-hidden /> Add target group
+          </Button>
+        </div>
+      ) : (
+        <PageHeader
+          title="Target groups"
+          description="Define who Radar should collect. Only active target groups are processed by import jobs. Leave turnover class or counties empty for Any."
+        >
+          <Button size="sm" onClick={() => openForm("new")}>
+            <Plus className="h-4 w-4" aria-hidden /> Add target group
+          </Button>
+        </PageHeader>
+      )}
 
       {error && editing == null ? (
         <p
@@ -235,95 +287,121 @@ export function RadarAudiencesClient({ audiences }: Props) {
           onAction={() => openForm("new")}
         />
       ) : (
-        <Panel>
-          <div className="overflow-x-auto p-0">
-            <table className="w-full min-w-[800px] text-left text-sm">
-              <thead className="bg-table-header text-text-secondary">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Name</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2 font-medium">SNI</th>
-                  <th className="px-4 py-2 font-medium">Turnover class</th>
-                  <th className="px-4 py-2 font-medium">Counties</th>
-                  <th className="px-4 py-2 font-medium">Companies</th>
-                  <th className="px-4 py-2 font-medium">Est.</th>
-                  <th className="px-4 py-2 font-medium" />
-                </tr>
-              </thead>
-              <tbody>
-                {audiences.map((a) => (
-                  <tr key={a.id} className="border-t border-border-subtle">
-                    <td className="px-4 py-3 text-text-primary">
-                      <div className="font-medium">{a.name}</div>
-                      <div className="text-text-tertiary">
-                        Priority {a.priority}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge
-                        variant={a.status === "active" ? "success" : "muted"}
-                      >
-                        {a.status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">
-                      {a.sni_prefixes.join(", ") || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">
-                      {formatOmsKlSummary(a.oms_kl_codes)}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">
-                      {formatCountiesSummary(a.counties)}
-                    </td>
-                    <td className="px-4 py-3 text-text-primary">
-                      {a.company_count}
-                    </td>
-                    <td className="px-4 py-3 text-text-secondary">
-                      {a.estimated_company_count ?? "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={pending || saving}
-                          onClick={() => openForm(a)}
-                        >
-                          Edit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={pending || saving}
-                          onClick={() => {
-                            startTransition(async () => {
-                              await setRadarAudienceStatusAction(
-                                a.id,
-                                a.status === "active" ? "paused" : "active"
-                              );
-                              refresh();
-                            });
-                          }}
-                        >
-                          {a.status === "active" ? "Pause" : "Activate"}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="dangerSecondary"
-                          disabled={pending || saving}
-                          onClick={() => setDeleteTarget(a)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
+        <ul className="divide-y divide-border-subtle border-y border-border-subtle">
+          {audiences.map((a) => (
+            <li
+              key={a.id}
+              className="group flex items-start gap-2 py-2.5 first:pt-1 last:pb-1"
+            >
+              <button
+                type="button"
+                className="min-w-0 flex-1 cursor-pointer rounded-md px-1.5 py-1 text-left transition-colors hover:bg-text-primary/[0.04]"
+                onClick={() => openForm(a)}
+              >
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-medium text-text-primary">
+                    {a.name}
+                  </span>
+                  <Badge
+                    variant={a.status === "active" ? "success" : "muted"}
+                  >
+                    {a.status}
+                  </Badge>
+                </div>
+                <div className="mt-0.5 truncate text-[12px] text-text-tertiary">
+                  {audienceMeta(a)}
+                  {a.estimated_company_count != null
+                    ? ` · est. ${a.estimated_company_count.toLocaleString("en-US")}`
+                    : ""}
+                </div>
+              </button>
+              <div className="relative shrink-0 pt-0.5" data-audience-menu>
+                <button
+                  type="button"
+                  aria-label={`Actions for ${a.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menuForId === a.id}
+                  className="cursor-pointer rounded-md p-1.5 text-text-tertiary opacity-0 transition-opacity hover:bg-bg-muted hover:text-text-primary group-hover:opacity-100 focus-visible:opacity-100 data-[open=true]:opacity-100"
+                  data-open={menuForId === a.id ? "true" : "false"}
+                  disabled={pending || saving}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setMenuPos({
+                      top: rect.bottom + 4,
+                      left: rect.right - 176,
+                    });
+                    setMenuForId((id) => (id === a.id ? null : a.id));
+                  }}
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
+
+      {menuForId && menuPos && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              data-audience-menu
+              role="menu"
+              className="fixed z-[60] min-w-44 rounded-lg border border-border-subtle bg-bg-default py-1 shadow-lg"
+              style={{ top: menuPos.top, left: Math.max(8, menuPos.left) }}
+            >
+              {(() => {
+                const a = audiences.find((row) => row.id === menuForId);
+                if (!a) return null;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full px-3 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted"
+                      onClick={() => {
+                        setMenuForId(null);
+                        openForm(a);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full px-3 py-1.5 text-left text-body-m text-text-primary hover:bg-bg-muted"
+                      onClick={() => {
+                        setMenuForId(null);
+                        startTransition(async () => {
+                          await setRadarAudienceStatusAction(
+                            a.id,
+                            a.status === "active" ? "paused" : "active"
+                          );
+                          refresh();
+                        });
+                      }}
+                    >
+                      {a.status === "active" ? "Pause" : "Activate"}
+                    </button>
+                    <div className="my-1 border-t border-border-subtle" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full px-3 py-1.5 text-left text-body-m text-danger hover:bg-danger/10"
+                      onClick={() => {
+                        setMenuForId(null);
+                        setDeleteTarget(a);
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                );
+              })()}
+            </div>,
+            document.body
+          )
+        : null}
 
       <Dialog
         open={editing !== null}

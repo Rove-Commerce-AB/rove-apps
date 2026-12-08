@@ -16,7 +16,13 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
-import { ActionPopover, Button, Dialog, PageHeader } from "@/components/ui";
+import {
+  ActionPopover,
+  Button,
+  ConfirmModal,
+  Dialog,
+  PageHeader,
+} from "@/components/ui";
 import {
   InvoiceFilterChips,
   InvoiceViewControls,
@@ -27,6 +33,7 @@ import {
   addInvoiceForCustomerAction,
   addManualInvoiceLineAction,
   copyInvoiceToNextMonthAction,
+  removeInvoiceAction,
   removeInvoiceLineAction,
   saveInvoiceInternalNoteAction,
   saveInvoiceLineAction,
@@ -647,6 +654,15 @@ export function InvoiceMonthClient({
                         })();
                       });
                     }}
+                    onRemoveInvoice={() =>
+                      run(() =>
+                        removeInvoiceAction(
+                          block.invoiceId,
+                          view.year,
+                          view.month
+                        )
+                      )
+                    }
                     onAddLine={(preset) =>
                       run(() =>
                         addManualInvoiceLineAction(
@@ -825,6 +841,7 @@ function CustomerRows({
   onTitle,
   onAddInvoice,
   onCopyToNextMonth,
+  onRemoveInvoice,
   onAddLine,
   onSaveLine,
   onRemoveLine,
@@ -840,6 +857,7 @@ function CustomerRows({
   onTitle: (title: string) => void;
   onAddInvoice: () => void;
   onCopyToNextMonth: () => void;
+  onRemoveInvoice: () => void;
   onAddLine: (preset?: {
     description?: string;
     hours?: number | null;
@@ -856,7 +874,20 @@ function CustomerRows({
   ) => void;
   onRemoveLine: (lineId: string) => void;
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const lines = block.lines;
+  const lineCount = lines.length;
+  const deleteMessage = block.sent
+    ? `Delete invoice for ${block.customerName}? It is marked as sent${
+        lineCount > 0
+          ? ` and has ${lineCount} line${lineCount === 1 ? "" : "s"}`
+          : ""
+      }. This cannot be undone.`
+    : `Delete invoice for ${block.customerName}${
+        lineCount > 0
+          ? ` (${lineCount} line${lineCount === 1 ? "" : "s"})`
+          : ""
+      }? This cannot be undone.`;
   // First content row (line or empty) + total
   const rowSpan = Math.max(lines.length, 1) + 1;
   const displayLines =
@@ -1004,8 +1035,27 @@ function CustomerRows({
                     >
                       <CopyPlus className="h-3.5 w-3.5" />
                     </button>
+                    <button
+                      type="button"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-sm text-text-tertiary hover:bg-bg-muted hover:text-status-danger disabled:opacity-50"
+                      disabled={pending}
+                      title="Delete invoice"
+                      aria-label={`Delete invoice for ${block.customerName}`}
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
+                <ConfirmModal
+                  isOpen={confirmDelete}
+                  title="Delete invoice"
+                  message={deleteMessage}
+                  confirmLabel="Delete"
+                  variant="danger"
+                  onClose={() => setConfirmDelete(false)}
+                  onConfirm={onRemoveInvoice}
+                />
               </td>
             </>
           ) : null}

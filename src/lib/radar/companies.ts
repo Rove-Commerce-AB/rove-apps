@@ -4,8 +4,10 @@ import { cloudSqlPool } from "@/lib/cloudSqlPool";
 import { buildOfferSignals } from "@/lib/radar/matching";
 import { normalizeHostname, normalizeOrganizationNumber } from "@/lib/radar/orgNumber";
 import { workPersonFromUser } from "@/lib/workIssueKey";
+import { listRadarContacts } from "@/lib/radar/contacts";
 import type {
   RadarBusinessModel,
+  RadarCompanyContact,
   RadarCompanyDetail,
   RadarCompanyListItem,
   RadarDomain,
@@ -29,6 +31,19 @@ export type RadarCompanyFilters = {
   includeDemo?: boolean;
 };
 
+/** Postgres DATE → YYYY-MM-DD without local TZ shift. */
+function dateOnly(value: unknown): string | null {
+  if (value == null) return null;
+  if (value instanceof Date) {
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(value.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  const text = String(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : text;
+}
+
 function mapListItem(row: Record<string, unknown>): RadarCompanyListItem {
   return {
     id: String(row.id),
@@ -40,6 +55,12 @@ function mapListItem(row: Record<string, unknown>): RadarCompanyListItem {
     employee_count:
       row.employee_count == null ? null : Number(row.employee_count),
     revenue_sek: row.revenue_sek == null ? null : Number(row.revenue_sek),
+    profit_sek: row.profit_sek == null ? null : Number(row.profit_sek),
+    operating_profit_sek:
+      row.operating_profit_sek == null
+        ? null
+        : Number(row.operating_profit_sek),
+    financials_period_end: dateOnly(row.financials_period_end),
     oms_kl: row.oms_kl == null ? null : Number(row.oms_kl),
     oms_kl_label: (row.oms_kl_label as string | null) ?? null,
     anst_kl: row.anst_kl == null ? null : Number(row.anst_kl),
@@ -148,6 +169,9 @@ export async function listRadarCompanies(
        c.sni_description,
        c.employee_count,
        c.revenue_sek,
+       c.profit_sek,
+       c.operating_profit_sek,
+       c.financials_period_end,
        c.oms_kl,
        c.oms_kl_label,
        c.anst_kl,
@@ -208,6 +232,9 @@ export async function getRadarCompany(
        c.sni_description,
        c.employee_count,
        c.revenue_sek,
+       c.profit_sek,
+       c.operating_profit_sek,
+       c.financials_period_end,
        c.oms_kl,
        c.oms_kl_label,
        c.anst_kl,
@@ -248,7 +275,14 @@ export async function getRadarCompany(
        ou.name AS owner_name,
        ou.email AS owner_email,
        c.hubspot_company_id,
-       c.hubspot_exported_at
+       c.hubspot_exported_at,
+       c.activity_description,
+       c.is_operating,
+       c.registration_date,
+       c.bolagsverket_status,
+       c.bolagsverket_fetched_at,
+       c.financials_status,
+       c.financials_fetched_at
      FROM radar_companies c
      LEFT JOIN customers cust ON cust.id = c.matched_customer_id
      LEFT JOIN radar_prospects p ON p.company_id = c.id
@@ -261,7 +295,7 @@ export async function getRadarCompany(
   const item = mapListItem(rows[0]);
   const { rows: domainRows } = await cloudSqlPool.query(
     `SELECT id, company_id, hostname, is_primary, source, content_hash,
-            last_fetched_at, last_scanned_at, scan_status
+            last_fetched_at, last_scanned_at, scan_status, scan_error
      FROM radar_domains
      WHERE company_id = $1
      ORDER BY is_primary DESC, hostname`,
@@ -281,6 +315,7 @@ export async function getRadarCompany(
       ? new Date(String(d.last_scanned_at)).toISOString()
       : null,
     scan_status: String(d.scan_status),
+    scan_error: (d.scan_error as string | null) ?? null,
   }));
 
   const { rows: techRows } = await cloudSqlPool.query(
@@ -311,6 +346,21 @@ export async function getRadarCompany(
     .filter((t) => t.outcome === "identified")
     .map((t) => t.technology_key);
 
+  let contacts: RadarCompanyContact[] = [];
+  try {
+    const listed = await listRadarContacts(id);
+    contacts = listed.map((c) => ({
+      id: c.id,
+      name: c.name,
+      title: c.title,
+      email: c.email,
+      phone: c.phone,
+      source: c.source,
+    }));
+  } catch {
+    contacts = [];
+  }
+
   return {
     ...item,
     legal_form: (rows[0].legal_form as string | null) ?? null,
@@ -319,9 +369,24 @@ export async function getRadarCompany(
     source_fetched_at: rows[0].source_fetched_at
       ? new Date(String(rows[0].source_fetched_at)).toISOString()
       : null,
+    activity_description:
+      (rows[0].activity_description as string | null) ?? null,
+    is_operating:
+      rows[0].is_operating == null ? null : Boolean(rows[0].is_operating),
+    registration_date: dateOnly(rows[0].registration_date),
+    bolagsverket_status:
+      (rows[0].bolagsverket_status as string | null) ?? null,
+    bolagsverket_fetched_at: rows[0].bolagsverket_fetched_at
+      ? new Date(String(rows[0].bolagsverket_fetched_at)).toISOString()
+      : null,
+    financials_status: (rows[0].financials_status as string | null) ?? null,
+    financials_fetched_at: rows[0].financials_fetched_at
+      ? new Date(String(rows[0].financials_fetched_at)).toISOString()
+      : null,
     notes_prospect: (rows[0].notes_prospect as string | null) ?? null,
     domains,
     technologies_detail,
+    contacts,
     offer_signals: buildOfferSignals({
       isExistingCustomer: Boolean(item.matched_customer_id),
       audienceCount: Number(rows[0].active_audience_count ?? 0),
@@ -364,7 +429,7 @@ export async function addRadarDomain(input: {
   companyId: string;
   hostname: string;
   isPrimary?: boolean;
-  source?: "manual" | "customer" | "import" | "demo" | "lookup";
+  source?: "manual" | "customer" | "import" | "demo" | "lookup" | "search";
 }): Promise<RadarDomain> {
   const hostname = normalizeHostname(input.hostname);
   if (!hostname) throw new Error("Invalid hostname");
@@ -386,7 +451,7 @@ export async function addRadarDomain(input: {
              ELSE EXCLUDED.source
            END
      RETURNING id, company_id, hostname, is_primary, source, content_hash,
-               last_fetched_at, last_scanned_at, scan_status`,
+               last_fetched_at, last_scanned_at, scan_status, scan_error`,
     [
       input.companyId,
       hostname,
@@ -410,6 +475,7 @@ export async function addRadarDomain(input: {
       ? new Date(String(d.last_scanned_at)).toISOString()
       : null,
     scan_status: String(d.scan_status),
+    scan_error: (d.scan_error as string | null) ?? null,
   };
 }
 
@@ -470,6 +536,9 @@ export async function upsertRadarCompany(
          ELSE COALESCE(EXCLUDED.employee_count, radar_companies.employee_count)
        END,
        revenue_sek = CASE
+         WHEN radar_companies.financials_origin = 'bolagsverket'
+           AND EXCLUDED.financials_origin = 'scb'
+           THEN radar_companies.revenue_sek
          WHEN EXCLUDED.financials_origin IN ('scb', 'licensed') THEN NULL
          WHEN EXCLUDED.financials_origin = 'demo' AND radar_companies.financials_origin <> 'demo'
            THEN radar_companies.revenue_sek
@@ -484,8 +553,13 @@ export async function upsertRadarCompany(
        financials_origin = CASE
          WHEN radar_companies.financials_origin = 'licensed' THEN radar_companies.financials_origin
          WHEN EXCLUDED.financials_origin = 'licensed' THEN 'licensed'
+         WHEN radar_companies.financials_origin = 'bolagsverket'
+           AND EXCLUDED.financials_origin = 'scb'
+           THEN 'bolagsverket'
+         WHEN EXCLUDED.financials_origin = 'bolagsverket' THEN 'bolagsverket'
          WHEN EXCLUDED.financials_origin = 'scb' THEN 'scb'
-         WHEN radar_companies.financials_origin IN ('scb', 'demo') THEN radar_companies.financials_origin
+         WHEN radar_companies.financials_origin IN ('scb', 'demo', 'bolagsverket')
+           THEN radar_companies.financials_origin
          ELSE EXCLUDED.financials_origin
        END,
        source = EXCLUDED.source,
@@ -565,6 +639,13 @@ const ORPHAN_WHERE = `
   )
   AND c.matched_customer_id IS NULL
 `;
+
+export async function countRadarCompanies(): Promise<number> {
+  const { rows } = await cloudSqlPool.query<{ count: string }>(
+    `SELECT count(*)::text AS count FROM radar_companies`
+  );
+  return Number(rows[0]?.count ?? 0);
+}
 
 export async function countRadarOrphanCompanies(): Promise<number> {
   const { rows } = await cloudSqlPool.query<{ count: string }>(

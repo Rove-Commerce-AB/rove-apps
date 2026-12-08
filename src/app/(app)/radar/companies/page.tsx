@@ -1,17 +1,26 @@
+import { Suspense } from "react";
 import { RadarCompaniesClient } from "@/components/radar/RadarCompaniesClient";
 import { listRadarAudiences } from "@/lib/radar/audiences";
 import { listRadarCompanies } from "@/lib/radar/companies";
+import { listRadarProspectLists } from "@/lib/radar/prospects";
 import { requireRadarActor } from "@/lib/radarActor";
 
 export const dynamic = "force-dynamic";
 
 export default async function RadarCompaniesPage() {
   await requireRadarActor();
-  const [companies, audiences] = await Promise.all([
+  const [companies, audiences, lists] = await Promise.all([
     listRadarCompanies({}),
     listRadarAudiences(),
+    listRadarProspectLists(),
   ]);
   return (
-    <RadarCompaniesClient companies={companies} audiences={audiences} />
+    <Suspense fallback={null}>
+      <RadarCompaniesClient
+        companies={companies}
+        audiences={audiences}
+        lists={lists}
+      />
+    </Suspense>
   );
 }

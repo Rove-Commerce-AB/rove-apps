@@ -4,9 +4,30 @@ import { createHash } from "crypto";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import { cloudSqlPool } from "@/lib/cloudSqlPool";
+import { upsertRadarContactsFromGemini } from "@/lib/radar/contacts";
+import {
+  fetchRadarUrlViaBrowser,
+  isRadarBrowserFetchConfigured,
+} from "@/lib/radar/radarBrowserFetch";
+import { detectLitiumTechnologies } from "@/lib/radar/litiumDetect";
+import {
+  geminiDetectTechnologies,
+  geminiExtractContacts,
+} from "@/lib/radar/radarGemini";
+import { fetchRadarUrl } from "@/lib/radar/radarHttp";
 import { RADAR_PRIORITY_TECHNOLOGIES } from "@/lib/radar/types";
 
 const execFileAsync = promisify(execFile);
+
+const EXTRA_PATHS = [
+  "/kontakt",
+  "/kontakt/",
+  "/contact",
+  "/om-oss",
+  "/om-oss/",
+  "/about",
+  "/about-us",
+];
 
 export type TechDetection = {
   technology_key: string;
@@ -147,34 +168,110 @@ async function tryWebanalyze(hostname: string): Promise<TechDetection[] | null> 
   }
 }
 
-async function fetchHomepage(hostname: string): Promise<{
+function pathsFromHomepage(html: string, hostname: string): string[] {
+  const bare = hostname.replace(/^www\./i, "").toLowerCase();
+  const hrefRe = /href\s*=\s*["']([^"']+)["']/gi;
+  const found = new Set<string>();
+  let match: RegExpExecArray | null;
+  while ((match = hrefRe.exec(html)) != null) {
+    const raw = match[1]?.trim();
+    if (!raw || raw.startsWith("#") || raw.startsWith("mailto:")) continue;
+    try {
+      const url = raw.startsWith("http")
+        ? new URL(raw)
+        : new URL(raw, `https://${bare}`);
+      if (url.hostname.replace(/^www\./i, "").toLowerCase() !== bare) {
+        continue;
+      }
+      const path = url.pathname.replace(/\/+$/, "") || "/";
+      const lower = path.toLowerCase();
+      if (
+        /kontakt|contact|om-oss|about|omoss|om_oss/.test(lower) &&
+        path.length < 80
+      ) {
+        found.add(path === "/" ? "/" : path);
+      }
+    } catch {
+      /* ignore bad href */
+    }
+  }
+  return [...found].slice(0, 3);
+}
+
+async function fetchSiteHtml(hostname: string): Promise<{
   html: string;
   hash: string;
-} | null> {
+  hostnameUsed: string;
+  viaBrowser: boolean;
+} | { error: string }> {
   if (hostname.endsWith(".example")) {
-    // Demo hosts are not fetched; worker leaves them or uses seed data.
-    return null;
+    return { error: "Demo host skipped" };
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
-  try {
-    const res = await fetch(`https://${hostname}`, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "RoveRadarBot/0.1 (+https://rove.se; market-research)",
-        Accept: "text/html",
-      },
+
+  let home = await fetchRadarUrl({
+    hostname,
+    path: "/",
+    timeoutMs: 15000,
+  });
+  let viaBrowser = false;
+
+  // Fas 2: Browserless only when plain fetch is blocked
+  if (
+    !home.ok &&
+    home.reason === "blocked" &&
+    isRadarBrowserFetchConfigured()
+  ) {
+    const browserHome = await fetchRadarUrlViaBrowser({
+      hostname,
+      path: "/",
+      timeoutMs: 45000,
     });
-    if (!res.ok) return null;
-    const html = await res.text();
-    const hash = createHash("sha256").update(html).digest("hex");
-    return { html, hash };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+    if (browserHome.ok) {
+      home = browserHome;
+      viaBrowser = true;
+    }
   }
+
+  if (!home.ok) {
+    return { error: home.detail };
+  }
+
+  const linked = pathsFromHomepage(home.html, home.hostnameUsed);
+  const extras = [
+    ...linked,
+    ...EXTRA_PATHS.filter(
+      (p) =>
+        !linked.some(
+          (l) => l.replace(/\/+$/, "") === p.replace(/\/+$/, "")
+        )
+    ),
+  ].slice(0, 2);
+
+  const parts = [home.html];
+  for (const path of extras) {
+    let page = await fetchRadarUrl({
+      hostname: home.hostnameUsed,
+      path,
+      timeoutMs: 10000,
+      retryOnBlocked: false,
+    });
+    if (
+      !page.ok &&
+      page.reason === "blocked" &&
+      isRadarBrowserFetchConfigured()
+    ) {
+      page = await fetchRadarUrlViaBrowser({
+        hostname: home.hostnameUsed,
+        path,
+        timeoutMs: 30000,
+      });
+    }
+    if (page.ok) parts.push(page.html);
+  }
+
+  const html = parts.join("\n<!-- radar:page-split -->\n");
+  const hash = createHash("sha256").update(home.html).digest("hex");
+  return { html, hash, hostnameUsed: home.hostnameUsed, viaBrowser };
 }
 
 export async function scanRadarDomain(
@@ -208,13 +305,15 @@ export async function scanRadarDomain(
     return { detections: 0, skipped: true, scan_status: "skipped" };
   }
 
-  const page = await fetchHomepage(domain.hostname);
-  if (!page) {
+  const page = await fetchSiteHtml(domain.hostname);
+  if ("error" in page) {
     await cloudSqlPool.query(
       `UPDATE radar_domains
-       SET scan_status = 'failed', last_scanned_at = now()
+       SET scan_status = 'failed',
+           scan_error = $2,
+           last_scanned_at = now()
        WHERE id = $1`,
-      [domainId]
+      [domainId, page.error.slice(0, 500)]
     );
     await cloudSqlPool.query(
       `INSERT INTO radar_technologies (
@@ -252,7 +351,32 @@ export async function scanRadarDomain(
       ? fromWebanalyze
       : detectionsFromHtml(page.html, "fingerprint");
 
-  if (detections.length === 0) {
+  // Litium skill port: /storefront.graphql + /Litium (+ homepage corroboration)
+  const fromLitium = await detectLitiumTechnologies({
+    hostname: page.hostnameUsed,
+    homepageHtml: page.html,
+  });
+  if (fromLitium.length > 0) {
+    const byKey = new Map(detections.map((d) => [d.technology_key, d]));
+    for (const d of fromLitium) {
+      const prev = byKey.get(d.technology_key);
+      if (!prev || prev.confidence < d.confidence) {
+        byKey.set(d.technology_key, d);
+      }
+    }
+    detections = [...byKey.values()];
+  }
+
+  // Fas 1: Gemini tech assist when fingerprints/webanalyze/litium found nothing
+  const identified = detections.filter((d) => d.outcome === "identified");
+  if (identified.length === 0) {
+    const fromGemini = await geminiDetectTechnologies(page.html);
+    if (fromGemini.length > 0) {
+      detections = fromGemini;
+    }
+  }
+
+  if (detections.filter((d) => d.outcome === "identified").length === 0) {
     detections = [
       {
         technology_key: "unknown_stack",
@@ -264,6 +388,16 @@ export async function scanRadarDomain(
           fromWebanalyze != null ? "webanalyze" : "fingerprint",
       },
     ];
+  }
+
+  // Fas 1: extract contacts from HTML (best-effort; table may be missing pre-migration)
+  try {
+    const contacts = await geminiExtractContacts(page.html);
+    if (contacts.length > 0) {
+      await upsertRadarContactsFromGemini(domain.company_id, contacts);
+    }
+  } catch {
+    /* contacts table optional until migration */
   }
 
   for (const d of detections) {
@@ -298,7 +432,8 @@ export async function scanRadarDomain(
      SET content_hash = $2,
          last_fetched_at = now(),
          last_scanned_at = now(),
-         scan_status = 'scanned'
+         scan_status = 'scanned',
+         scan_error = NULL
      WHERE id = $1`,
     [domainId, page.hash]
   );
@@ -314,6 +449,7 @@ export async function scanRadarDomain(
 export async function scanRadarCompanyDomains(companyId: string): Promise<{
   technologies: string[];
   scan_status: string;
+  scan_error: string | null;
   scanned: number;
 }> {
   const { rows } = await cloudSqlPool.query<{ id: string }>(
@@ -342,9 +478,18 @@ export async function scanRadarCompanyDomains(companyId: string): Promise<{
     [companyId]
   );
 
+  const err = await cloudSqlPool.query<{ scan_error: string | null }>(
+    `SELECT scan_error FROM radar_domains
+     WHERE company_id = $1
+     ORDER BY is_primary DESC, hostname
+     LIMIT 1`,
+    [companyId]
+  );
+
   return {
     technologies: tech.rows.map((r) => r.technology_name),
     scan_status: lastStatus,
+    scan_error: err.rows[0]?.scan_error ?? null,
     scanned,
   };
 }

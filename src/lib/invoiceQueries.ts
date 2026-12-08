@@ -323,6 +323,15 @@ export async function deleteInvoiceLine(lineId: string): Promise<boolean> {
   return (rowCount ?? 0) > 0;
 }
 
+/** Deletes invoice and cascaded lines. */
+export async function deleteInvoice(invoiceId: string): Promise<boolean> {
+  const { rowCount } = await cloudSqlPool.query(
+    `DELETE FROM invoices WHERE id = $1::uuid`,
+    [invoiceId]
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 export async function nextLineSortOrder(
   invoiceId: string,
   client?: PoolClient

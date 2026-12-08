@@ -4,20 +4,26 @@ import { revalidatePath } from "next/cache";
 import {
   createRadarAudience,
   deleteRadarAudience,
+  listRadarAudiences,
   setRadarAudienceStatus,
   updateRadarAudience,
   type CreateRadarAudienceInput,
   type UpdateRadarAudienceInput,
 } from "@/lib/radar/audiences";
 import {
+  listRadarVerticalsByBusinessModel,
+  listRadarVerticalsBySni,
+} from "@/lib/radar/verticals";
+import {
   addRadarDomain,
   deleteRadarCompany,
   deleteRadarDomain,
   deleteRadarOrphanCompanies,
+  getRadarCompany,
   upsertRadarCompany,
   updateRadarCompanyBusinessModel,
 } from "@/lib/radar/companies";
-import { resolveDomainFromName } from "@/lib/radar/domainGuess";
+import { resolveCompanyDomain } from "@/lib/radar/domainResolve";
 import { resolveSniDescription } from "@/lib/radar/sniSections";
 import { normalizeOrganizationNumber } from "@/lib/radar/orgNumber";
 import {
@@ -42,6 +48,7 @@ import {
   setRadarProspectOwner,
   setRadarProspectStatus,
 } from "@/lib/radar/prospects";
+import { enrichRadarCompanyFromBolagsverket } from "@/lib/radar/bolagsverketEnrichment";
 import { scanRadarCompanyDomains } from "@/lib/radar/techScan";
 import { runRadarWorkerTick } from "@/lib/radar/workerTick";
 import type {
@@ -55,11 +62,11 @@ import { ROUTES } from "@/lib/routes";
 function revalidateRadar() {
   revalidatePath(ROUTES.radar);
   revalidatePath(ROUTES.radarOverview);
-  revalidatePath(ROUTES.radarAudiences);
   revalidatePath(ROUTES.radarCompanies);
   revalidatePath(ROUTES.radarSearch);
   revalidatePath(ROUTES.radarProspects);
-  revalidatePath(ROUTES.radarVerticals);
+  revalidatePath(ROUTES.radarSettings);
+  revalidatePath(ROUTES.radarSettingsVerticals);
   revalidatePath(ROUTES.radarJobs);
 }
 
@@ -411,10 +418,10 @@ export async function guessDomainForSearchHitAction(input: {
 }) {
   await requireRadarActor();
   const org = normalizeOrganizationNumber(input.organization_number) ?? "";
-  const resolved = await resolveDomainFromName({
+  const resolved = await resolveCompanyDomain({
     name: input.name,
     organizationNumber: org,
-    timeoutMs: 6000,
+    timeoutMs: 10000,
     delayMs: 100,
   });
   return { hostname: resolved?.hostname ?? null, tried: resolved?.tried ?? 0 };
@@ -427,4 +434,30 @@ export async function scanRadarCompanyAction(companyId: string) {
   revalidateRadar();
   revalidatePath(`${ROUTES.radarCompanies}/${companyId}`);
   return result;
+}
+
+/** Force-refresh one company from Bolagsverket (org + digital annual report). */
+export async function enrichRadarCompanyBolagsverketAction(companyId: string) {
+  await requireRadarActor();
+  const result = await enrichRadarCompanyFromBolagsverket(companyId);
+  revalidateRadar();
+  revalidatePath(`${ROUTES.radarCompanies}/${companyId}`);
+  return result;
+}
+
+/** Load full company detail for the companies drawer. */
+export async function getRadarCompanyDetailAction(companyId: string) {
+  await requireRadarActor();
+  return getRadarCompany(companyId);
+}
+
+/** Load target groups + verticals for the Radar settings drawer. */
+export async function getRadarSettingsDrawerDataAction() {
+  await requireRadarActor();
+  const [audiences, bySni, byModel] = await Promise.all([
+    listRadarAudiences(),
+    listRadarVerticalsBySni(),
+    listRadarVerticalsByBusinessModel(),
+  ]);
+  return { audiences, bySni, byModel };
 }
