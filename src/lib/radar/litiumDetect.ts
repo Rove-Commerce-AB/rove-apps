@@ -129,8 +129,13 @@ export async function detectLitiumClassification(input: {
   }
   if (!gql.ok && gql.status != null && gql.status >= 400 && gql.status < 500) {
     const raw = await probeGraphqlRaw(input.hostname);
+    const previous =
+      evidence.storefront_graphql &&
+      typeof evidence.storefront_graphql === "object"
+        ? (evidence.storefront_graphql as Record<string, unknown>)
+        : {};
     evidence.storefront_graphql = {
-      ...evidence.storefront_graphql,
+      ...previous,
       ...raw.meta,
     };
     if (raw.exists) {
