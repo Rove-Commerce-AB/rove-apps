@@ -65,6 +65,11 @@ export function companyNameTokens(name: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+/** Stable key for matching HubSpot/marketing names to legal names. */
+export function companyNameMatchKey(name: string): string {
+  return companyNameTokens(name).join("");
+}
+
 export function companyNameSlugs(name: string): string[] {
   const tokens = companyNameTokens(name);
   if (tokens.length === 0) return [];

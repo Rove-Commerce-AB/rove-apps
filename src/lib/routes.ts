@@ -43,6 +43,7 @@ export const ROUTES = {
   radarCompanies: "/radar/companies",
   radarSearch: "/radar/search",
   radarProspects: "/radar/prospects",
+  radarHubspotReview: "/radar/hubspot-review",
   radarSettings: "/radar/settings",
   radarSettingsVerticals: "/radar/settings/verticals",
   radarJobs: "/radar/jobs",

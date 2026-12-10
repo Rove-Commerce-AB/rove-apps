@@ -22,6 +22,7 @@ export const RADAR_JOB_TYPES = [
   "domain_enrichment",
   "tech_scan",
   "scb_directory_sync",
+  "hubspot_crm_sync",
 ] as const;
 export type RadarJobType = (typeof RADAR_JOB_TYPES)[number];
 
@@ -59,6 +60,7 @@ export const RADAR_JOB_LABELS: Record<RadarJobType, string> = {
   domain_enrichment: "Domain enrichment",
   tech_scan: "Technology scan",
   scb_directory_sync: "SCB directory sync",
+  hubspot_crm_sync: "HubSpot CRM sync",
 };
 
 export type RadarAudience = {
@@ -111,6 +113,9 @@ export type RadarCompanyListItem = {
   owner: { id: string; name: string; initials: string } | null;
   hubspot_company_id: string | null;
   hubspot_exported_at: string | null;
+  hubspot_platforms: string[];
+  hubspot_partners: string[];
+  hubspot_crm_synced_at: string | null;
 };
 
 export type RadarDomain = {

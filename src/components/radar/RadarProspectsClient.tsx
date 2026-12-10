@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Check, GripVertical, Square } from "lucide-react";
 import {
   addCompaniesToProspectListAction,
@@ -19,6 +19,8 @@ import {
   ListSearchInput,
   ListTableToolbar,
 } from "@/components/ListTableToolbar";
+import { AllabolagLink } from "@/components/radar/AllabolagLink";
+import { RadarCompanyDrawer } from "@/components/radar/RadarCompanyDrawer";
 import {
   RadarSubNav,
   radarCompaniesSubNav,
@@ -109,6 +111,7 @@ type Props = {
   people: WorkPerson[];
   hubspotConfigured: boolean;
   inTargetCount: number;
+  hubspotReviewCount?: number;
 };
 
 const HUBSPOT_DROP_ID = "__hubspot__";
@@ -156,8 +159,10 @@ export function RadarProspectsClient({
   people,
   hubspotConfigured,
   inTargetCount,
+  hubspotReviewCount = 0,
 }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -179,6 +184,36 @@ export function RadarProspectsClient({
   const [ownerOverrides, setOwnerOverrides] = useState<
     Record<string, WorkPerson | null>
   >({});
+  const [drawerCompanyId, setDrawerCompanyId] = useState<string | null>(
+    () => searchParams.get("company")
+  );
+
+  const openCompanyDrawer = useCallback(
+    (companyId: string) => {
+      setDrawerCompanyId(companyId);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("company", companyId);
+      router.replace(`${ROUTES.radarProspects}?${params.toString()}`, {
+        scroll: false,
+      });
+    },
+    [router, searchParams]
+  );
+
+  const closeCompanyDrawer = useCallback(() => {
+    setDrawerCompanyId(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("company");
+    const qs = params.toString();
+    router.replace(
+      qs ? `${ROUTES.radarProspects}?${qs}` : ROUTES.radarProspects,
+      { scroll: false }
+    );
+  }, [router, searchParams]);
+
+  useEffect(() => {
+    setDrawerCompanyId(searchParams.get("company"));
+  }, [searchParams]);
 
   const activeList = lists.find((l) => l.id === view) ?? null;
   const companyById = useMemo(() => {
@@ -512,18 +547,24 @@ export function RadarProspectsClient({
     {
       id: "name",
       header: "Company",
-      width: "26%",
+      width: "22%",
       cell: (c) => (
         <span className="flex min-w-0 items-baseline gap-1.5">
           <Link
             href={`${ROUTES.radarCompanies}/${c.id}`}
             className="min-w-0 truncate text-[13px] font-medium text-text-link"
-            onClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              openCompanyDrawer(c.id);
+            }}
           >
             {c.name}
           </Link>
-          <span className="shrink-0 text-[11px] tabular-nums text-text-tertiary">
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums text-text-tertiary">
             {formatOrganizationNumber(c.organization_number)}
+            <AllabolagLink organizationNumber={c.organization_number} />
           </span>
           {c.matched_customer_name ? (
             <Badge variant="success">Customer</Badge>
@@ -558,7 +599,7 @@ export function RadarProspectsClient({
     {
       id: "domain",
       header: "Domain",
-      width: "14%",
+      width: "12%",
       cell: (c) =>
         c.primary_hostname ? (
           <a
@@ -577,11 +618,14 @@ export function RadarProspectsClient({
     {
       id: "tech",
       header: "Tech",
-      width: "14%",
+      width: "10%",
       cell: (c) => {
         const label = displayTech(c.technologies);
         return label ? (
-          <span className="block truncate text-[13px]" title={c.technologies.join(", ")}>
+          <span
+            className="block truncate text-[13px]"
+            title={c.technologies.join(", ")}
+          >
             {label}
           </span>
         ) : (
@@ -590,22 +634,49 @@ export function RadarProspectsClient({
       },
     },
     {
+      id: "platform",
+      header: "Platform",
+      width: "9%",
+      secondary: true,
+      cell: (c) => {
+        if (c.hubspot_platforms.length === 0) return null;
+        const label = c.hubspot_platforms.join(", ");
+        return (
+          <span className="block truncate text-[13px]" title={label}>
+            {label}
+          </span>
+        );
+      },
+    },
+    {
+      id: "partner",
+      header: "Partner",
+      width: "9%",
+      secondary: true,
+      cell: (c) => {
+        if (c.hubspot_partners.length === 0) return null;
+        const label = c.hubspot_partners.join(", ");
+        return (
+          <span className="block truncate text-[13px]" title={label}>
+            {label}
+          </span>
+        );
+      },
+    },
+    {
       id: "sni",
       header: "SNI",
-      width: "18%",
+      width: "7%",
       secondary: true,
       cell: (c) => {
         const { code, label } = formatSniDisplay(c);
         if (!code) return null;
         return (
           <span
-            className="block truncate text-[13px]"
+            className="block truncate tabular-nums text-[13px]"
             title={label ? `${code} – ${label}` : code}
           >
             {code}
-            {label ? (
-              <span className="text-text-tertiary"> · {label}</span>
-            ) : null}
           </span>
         );
       },
@@ -613,7 +684,7 @@ export function RadarProspectsClient({
     {
       id: "county",
       header: "County",
-      width: "10%",
+      width: "9%",
       secondary: true,
       cell: (c) =>
         c.county ? (
@@ -623,7 +694,7 @@ export function RadarProspectsClient({
     {
       id: "turnover",
       header: "Turnover",
-      width: "12%",
+      width: "10%",
       secondary: true,
       cell: (c) =>
         c.oms_kl != null || c.oms_kl_label ? (
@@ -633,7 +704,7 @@ export function RadarProspectsClient({
     {
       id: "employees",
       header: "Emp.",
-      width: "8%",
+      width: "7%",
       secondary: true,
       cell: (c) => {
         const label = employeesLabel(c);
@@ -652,7 +723,9 @@ export function RadarProspectsClient({
       >
         <RadarSettingsGear />
       </PageHeader>
-      <RadarSubNav items={radarCompaniesSubNav(inTargetCount)} />
+      <RadarSubNav
+        items={radarCompaniesSubNav(inTargetCount, hubspotReviewCount)}
+      />
 
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <Panel className="w-full shrink-0 lg:w-56">
@@ -1043,6 +1116,16 @@ export function RadarProspectsClient({
           </div>
         </div>
       </Dialog>
+
+      <RadarCompanyDrawer
+        companyId={drawerCompanyId}
+        lists={lists}
+        onClose={closeCompanyDrawer}
+        onDeleted={() => {
+          closeCompanyDrawer();
+          startTransition(() => router.refresh());
+        }}
+      />
     </div>
   );
 }

@@ -14,6 +14,15 @@ export function formatOrganizationNumber(value: string): string {
   return `${digits.slice(0, 6)}-${digits.slice(6)}`;
 }
 
+/** Allabolag company page from a Swedish org number (10 digits). */
+export function allabolagCompanyUrl(
+  organizationNumber: string | null | undefined
+): string | null {
+  const digits = normalizeOrganizationNumber(organizationNumber);
+  if (!digits) return null;
+  return `https://www.allabolag.se/${digits}`;
+}
+
 export function normalizeHostname(value: string): string | null {
   const trimmed = value.trim().toLowerCase();
   if (!trimmed) return null;

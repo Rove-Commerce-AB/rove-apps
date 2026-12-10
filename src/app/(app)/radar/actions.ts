@@ -39,6 +39,10 @@ import {
   isHubSpotConfigured,
   previewRadarHubSpotExport,
 } from "@/lib/radar/hubspot";
+import {
+  approveHubSpotSuggestion,
+  dismissHubSpotUnmatched,
+} from "@/lib/radar/hubspotCrmSync";
 import type { HubSpotExistingMode } from "@/lib/radar/hubspotTypes";
 import {
   addCompanyToProspectList,
@@ -65,6 +69,7 @@ function revalidateRadar() {
   revalidatePath(ROUTES.radarCompanies);
   revalidatePath(ROUTES.radarSearch);
   revalidatePath(ROUTES.radarProspects);
+  revalidatePath(ROUTES.radarHubspotReview);
   revalidatePath(ROUTES.radarSettings);
   revalidatePath(ROUTES.radarSettingsVerticals);
   revalidatePath(ROUTES.radarJobs);
@@ -458,6 +463,22 @@ export async function enrichRadarCompanyBolagsverketAction(companyId: string) {
       profitSek: null,
     };
   }
+}
+
+export async function approveHubSpotSuggestionAction(input: {
+  hubspotCompanyId: string;
+  organizationNumber: string;
+}) {
+  await requireRadarActor();
+  const result = await approveHubSpotSuggestion(input);
+  revalidateRadar();
+  return result;
+}
+
+export async function dismissHubSpotUnmatchedAction(hubspotCompanyId: string) {
+  await requireRadarActor();
+  await dismissHubSpotUnmatched(hubspotCompanyId);
+  revalidateRadar();
 }
 
 /** Load full company detail for the companies drawer. */

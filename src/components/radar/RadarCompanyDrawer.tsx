@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { getRadarCompanyDetailAction } from "@/app/(app)/radar/actions";
+import { AllabolagLink } from "@/components/radar/AllabolagLink";
 import { RadarCompanyDetailClient } from "@/components/radar/RadarCompanyDetailClient";
 import { SideDrawer } from "@/components/ui";
 import { formatOrganizationNumber } from "@/lib/radar/orgNumber";
@@ -66,11 +67,19 @@ export function RadarCompanyDrawer({
       }}
       title={company?.name ?? "Company"}
       subtitle={
-        company
-          ? `${formatOrganizationNumber(company.organization_number)}${
-              company.county ? ` · ${company.county}` : ""
-            }`
-          : undefined
+        company ? (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1">
+              {formatOrganizationNumber(company.organization_number)}
+              <AllabolagLink
+                organizationNumber={company.organization_number}
+              />
+            </span>
+            {company.county ? (
+              <span className="text-text-tertiary">· {company.county}</span>
+            ) : null}
+          </span>
+        ) : undefined
       }
       bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
     >

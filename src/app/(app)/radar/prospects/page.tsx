@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import { RadarProspectsClient } from "@/components/radar/RadarProspectsClient";
 import {
   countRadarCompanies,
   listRadarCompanies,
 } from "@/lib/radar/companies";
 import { isHubSpotConfigured } from "@/lib/radar/hubspot";
+import { countHubSpotReviewSuggestions } from "@/lib/radar/hubspotCrmSync";
 import {
   listRadarOwnerPeople,
   listRadarProspectLists,
@@ -14,12 +16,14 @@ export const dynamic = "force-dynamic";
 
 export default async function RadarProspectsPage() {
   await requireRadarActor();
-  const [interesting, lists, people, inTargetCount] = await Promise.all([
-    listRadarCompanies({ prospectStatus: "interesting" }),
-    listRadarProspectLists(),
-    listRadarOwnerPeople(),
-    countRadarCompanies(),
-  ]);
+  const [interesting, lists, people, inTargetCount, hubspotReviewCount] =
+    await Promise.all([
+      listRadarCompanies({ prospectStatus: "interesting" }),
+      listRadarProspectLists(),
+      listRadarOwnerPeople(),
+      countRadarCompanies(),
+      countHubSpotReviewSuggestions(),
+    ]);
 
   const listMembersEntries = await Promise.all(
     lists.map(async (list) => {
@@ -29,13 +33,16 @@ export default async function RadarProspectsPage() {
   );
 
   return (
-    <RadarProspectsClient
-      interesting={interesting}
-      lists={lists}
-      listMembers={Object.fromEntries(listMembersEntries)}
-      people={people}
-      hubspotConfigured={isHubSpotConfigured()}
-      inTargetCount={inTargetCount}
-    />
+    <Suspense fallback={null}>
+      <RadarProspectsClient
+        interesting={interesting}
+        lists={lists}
+        listMembers={Object.fromEntries(listMembersEntries)}
+        people={people}
+        hubspotConfigured={isHubSpotConfigured()}
+        inTargetCount={inTargetCount}
+        hubspotReviewCount={hubspotReviewCount}
+      />
+    </Suspense>
   );
 }

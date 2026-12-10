@@ -124,13 +124,21 @@ LEFT JOIN clickup ck
 LEFT JOIN devops_work_items dw
   ON dw.work_item_id::text = regexp_replace(tre.jira_devops_key, '^devops:', '')
  AND tre.jira_devops_key LIKE 'devops:%'
-LEFT JOIN time_report_entry_lines trel ON trel.id = tre.entry_line_id
-LEFT JOIN work_issues wi
-  ON wi.id = trel.work_issue_id
-  OR (
-    tre.jira_devops_key LIKE 'work:%'
-    AND wi.id::text = regexp_replace(tre.jira_devops_key, '^work:', '')
-  )
+-- Line ids are reused across weeks; match consultant + ISO week of the entry.
+-- (See 20261209_v_time_report_looker_entry_line_join.sql for the fan-out fix.)
+LEFT JOIN time_report_entry_lines trel
+  ON trel.id = tre.entry_line_id
+ AND trel.consultant_id = tre.consultant_id
+ AND trel.iso_year = EXTRACT(ISOYEAR FROM tre.entry_date)::int
+ AND trel.iso_week = EXTRACT(WEEK FROM tre.entry_date)::int
+LEFT JOIN work_issues wi ON wi.id = COALESCE(
+  trel.work_issue_id,
+  CASE
+    WHEN tre.jira_devops_key LIKE 'work:%'
+      THEN NULLIF(regexp_replace(tre.jira_devops_key, '^work:', ''), '')::uuid
+    ELSE NULL
+  END
+)
 LEFT JOIN work_projects wproj ON wproj.id = wi.project_id
 LEFT JOIN work_project_statuses ws ON ws.id = wi.status
 LEFT JOIN LATERAL (

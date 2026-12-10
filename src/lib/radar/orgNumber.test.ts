@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  allabolagCompanyUrl,
   formatOrganizationNumber,
   normalizeHostname,
   normalizeOrganizationNumber,
@@ -26,5 +27,17 @@ describe("normalizeHostname", () => {
 describe("formatOrganizationNumber", () => {
   it("formats with hyphen", () => {
     expect(formatOrganizationNumber("5560000001")).toBe("556000-0001");
+  });
+});
+
+describe("allabolagCompanyUrl", () => {
+  it("builds URL from formatted org number", () => {
+    expect(allabolagCompanyUrl("556000-0001")).toBe(
+      "https://www.allabolag.se/5560000001"
+    );
+  });
+
+  it("returns null for invalid org number", () => {
+    expect(allabolagCompanyUrl("123")).toBeNull();
   });
 });

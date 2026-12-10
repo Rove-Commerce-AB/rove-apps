@@ -87,6 +87,11 @@ function mapListItem(row: Record<string, unknown>): RadarCompanyListItem {
     hubspot_exported_at: row.hubspot_exported_at
       ? new Date(String(row.hubspot_exported_at)).toISOString()
       : null,
+    hubspot_platforms: (row.hubspot_platforms as string[]) ?? [],
+    hubspot_partners: (row.hubspot_partners as string[]) ?? [],
+    hubspot_crm_synced_at: row.hubspot_crm_synced_at
+      ? new Date(String(row.hubspot_crm_synced_at)).toISOString()
+      : null,
   };
 }
 
@@ -204,7 +209,10 @@ export async function listRadarCompanies(
        ou.name AS owner_name,
        ou.email AS owner_email,
        c.hubspot_company_id,
-       c.hubspot_exported_at
+       c.hubspot_exported_at,
+       COALESCE(c.hubspot_platforms, '{}') AS hubspot_platforms,
+       COALESCE(c.hubspot_partners, '{}') AS hubspot_partners,
+       c.hubspot_crm_synced_at
      FROM radar_companies c
      LEFT JOIN customers cust ON cust.id = c.matched_customer_id
      LEFT JOIN radar_prospects p ON p.company_id = c.id
@@ -276,6 +284,9 @@ export async function getRadarCompany(
        ou.email AS owner_email,
        c.hubspot_company_id,
        c.hubspot_exported_at,
+       COALESCE(c.hubspot_platforms, '{}') AS hubspot_platforms,
+       COALESCE(c.hubspot_partners, '{}') AS hubspot_partners,
+       c.hubspot_crm_synced_at,
        c.activity_description,
        c.is_operating,
        c.registration_date,
@@ -621,8 +632,18 @@ export async function deleteRadarCompany(id: string): Promise<void> {
 }
 
 /**
+ * Sources that are intentionally kept outside audience import — never orphan-cleaned.
+ * Includes Search/manual adds and HubSpot Directory imports.
+ */
+export const RADAR_ORPHAN_EXCLUDED_SOURCES = [
+  "manual",
+  "scb_search",
+  "hubspot_import",
+] as const;
+
+/**
  * Orphans: no audience link, no prospect, no list membership, no domain,
- * and not matched to a Rove customer.
+ * not matched to a Rove customer, and not an intentionally added/imported company.
  */
 const ORPHAN_WHERE = `
   NOT EXISTS (
@@ -638,6 +659,7 @@ const ORPHAN_WHERE = `
     SELECT 1 FROM radar_domains d WHERE d.company_id = c.id
   )
   AND c.matched_customer_id IS NULL
+  AND c.source NOT IN ('manual', 'scb_search', 'hubspot_import')
 `;
 
 export async function countRadarCompanies(): Promise<number> {

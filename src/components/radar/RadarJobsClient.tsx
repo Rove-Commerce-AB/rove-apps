@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   deleteRadarOrphansAction,
@@ -24,6 +25,7 @@ import {
   type RadarJobType,
   type RadarOrphanCompany,
 } from "@/lib/radar/types";
+import { ROUTES } from "@/lib/routes";
 
 type Props = {
   configs: RadarJobConfig[];
@@ -43,6 +45,8 @@ type Props = {
     financialsPending: number;
     eligibleNow: number;
   };
+  hubspotUnmatchedCount: number;
+  hubspotReviewCount: number;
 };
 
 type FeedbackTone = "info" | "success" | "error" | "warning";
@@ -198,6 +202,8 @@ export function RadarJobsClient({
   techScanBacklog,
   domainEnrichmentBacklog,
   bolagsverketBacklog,
+  hubspotUnmatchedCount,
+  hubspotReviewCount,
 }: Props) {
   const router = useRouter();
   const [configs, setConfigs] = useState(initialConfigs);
@@ -377,7 +383,7 @@ export function RadarJobsClient({
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Jobs"
-        description="Start runs one batch now. Schedule on: the nightly worker (03:00 Europe/Stockholm) runs import → domain enrichment → technology scan in that order, chunking each stage until the backlog is clear or the time budget is used. SCB directory sync stays on its weekend job."
+        description="Start runs one batch now. Schedule on: the nightly worker (03:00 Europe/Stockholm) runs import → Bolagsverket → domain enrichment → technology scan → HubSpot CRM sync in that order, chunking each stage until the backlog is clear or the time budget is used. SCB directory sync stays on its weekend job."
       >
         <Button
           size="sm"
@@ -414,7 +420,8 @@ export function RadarJobsClient({
               </h2>
               <p className="mt-1 text-sm text-text-secondary">
                 Companies with no target group, prospect, list membership,
-                domain, or Rove customer match. Preview first — nothing is
+                domain, or Rove customer match. Manually added and
+                HubSpot-imported companies are kept. Preview first — nothing is
                 deleted automatically.
               </p>
               <p className="mt-2 text-sm text-text-primary">
@@ -455,6 +462,28 @@ export function RadarJobsClient({
               ) : null}
             </ul>
           ) : null}
+        </div>
+      </Panel>
+
+      <Panel>
+        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-heading-m text-text-primary">
+              HubSpot review
+            </h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              Unmatched HubSpot companies are reviewed on a dedicated page —
+              approve Directory suggestions or dismiss noise.
+            </p>
+            <p className="mt-2 text-sm text-text-primary">
+              {hubspotUnmatchedCount === 0
+                ? "No pending HubSpot rows."
+                : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions.`}
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" asChild>
+            <Link href={ROUTES.radarHubspotReview}>Open HubSpot review</Link>
+          </Button>
         </div>
       </Panel>
 
@@ -502,18 +531,27 @@ export function RadarJobsClient({
                     <p className="text-sm text-text-secondary">
                       {config.job_type === "scb_directory_sync"
                         ? "Refreshes the full company directory every Saturday at 02:00 when Schedule is on. This takes many hours, so it runs as its own weekend job—not in the nightly batch."
-                        : config.job_type === "tech_scan"
-                          ? `Scans up to ${config.max_items_per_run} domains per batch. With Schedule on, the nightly worker loops batches until the backlog is clear or time runs out${
-                              config.skip_unchanged
-                                ? " (skips sites that have not changed)"
-                                : ""
-                            }.`
-                          : config.job_type === "company_import"
-                            ? `Imports companies that match active target groups (up to ${config.max_items_per_run} per batch). With Schedule on, the nightly worker loops while a batch fills completely.`
-                            : config.job_type === "bolagsverket_enrichment"
-                              ? `Fetches legal entity data and digital annual-report figures (revenue, profit) from Bolagsverket (up to ${config.max_items_per_run} companies per batch, ~60/min). With Schedule on, runs in the nightly pipeline after company import; loops until the backlog is clear or time runs out.`
-                              : `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`}
+                        : config.job_type === "hubspot_crm_sync"
+                          ? "Pulls Platforms and Partner from HubSpot onto matching Radar companies. HubSpot is master for these fields; Radar never writes them back. Matches on HubSpot id, domain, exact/normalized name, then unique Directory hit (imports when missing). Remaining rows with fuzzy suggestions go to HubSpot review."
+                          : config.job_type === "tech_scan"
+                            ? `Scans up to ${config.max_items_per_run} domains per batch. With Schedule on, the nightly worker loops batches until the backlog is clear or time runs out${
+                                config.skip_unchanged
+                                  ? " (skips sites that have not changed)"
+                                  : ""
+                              }.`
+                            : config.job_type === "company_import"
+                              ? `Imports companies that match active target groups (up to ${config.max_items_per_run} per batch). With Schedule on, the nightly worker loops while a batch fills completely.`
+                              : config.job_type === "bolagsverket_enrichment"
+                                ? `Fetches legal entity data and digital annual-report figures (revenue, profit) from Bolagsverket (up to ${config.max_items_per_run} companies per batch, ~60/min). With Schedule on, runs in the nightly pipeline after company import; loops until the backlog is clear or time runs out.`
+                                : `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`}
                     </p>
+                    {config.job_type === "hubspot_crm_sync" ? (
+                      <p className="text-sm text-text-primary">
+                        {hubspotUnmatchedCount === 0
+                          ? "Latest sync has no pending review rows."
+                          : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions.`}
+                      </p>
+                    ) : null}
                     {config.job_type === "bolagsverket_enrichment" ? (
                       <p className="text-sm text-text-primary">
                         {bolagsverketBacklog.eligibleNow === 0
@@ -694,7 +732,7 @@ export function RadarJobsClient({
         title="Delete orphan companies?"
         message={`Permanently delete ${orphanCount} ${
           orphanCount === 1 ? "company" : "companies"
-        } with no target group, prospect, list, domain, or customer match? This cannot be undone.`}
+        } with no target group, prospect, list, domain, or customer match (manual and HubSpot imports are kept)? This cannot be undone.`}
         confirmLabel={deletingOrphans ? "Deleting…" : "Delete orphans"}
         onClose={() => {
           if (deletingOrphans) return;

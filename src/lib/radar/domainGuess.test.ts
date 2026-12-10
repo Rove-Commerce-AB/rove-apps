@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  companyNameMatchKey,
   companyNameSlugs,
   companyNameTokens,
   hostnameCandidatesFromName,
@@ -24,6 +25,12 @@ describe("companyNameTokens / slugs", () => {
     expect(tokens).toEqual(["akademibokhandeln"]);
     expect(companyNameSlugs("Akademibokhandeln Holding AB")).toContain(
       "akademibokhandeln"
+    );
+  });
+
+  it("matches HubSpot marketing name to legal Aktiebolag name", () => {
+    expect(companyNameMatchKey("8848 Altitude")).toBe(
+      companyNameMatchKey("8848 ALTITUDE AKTIEBOLAG")
     );
   });
 });

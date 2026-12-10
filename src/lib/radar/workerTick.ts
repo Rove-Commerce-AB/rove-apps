@@ -18,6 +18,7 @@ import {
   queueRadarJobRun,
   updateRadarJobRunProgress,
 } from "@/lib/radar/jobs";
+import { runHubSpotCrmSyncJob } from "@/lib/radar/hubspotCrmSync";
 import { scanRadarDomain } from "@/lib/radar/techScan";
 import type { RadarJobType } from "@/lib/radar/types";
 
@@ -26,12 +27,13 @@ const SCHEDULE_LOOP_BUDGET_MS = Number(
   process.env.RADAR_WORKER_BUDGET_MS ?? 12 * 60 * 1000
 );
 
-/** Nightly pipeline: import → Bolagsverket → domains → tech scan. */
+/** Nightly pipeline: import → Bolagsverket → domains → tech scan → HubSpot CRM. */
 const NIGHTLY_PIPELINE: RadarJobType[] = [
   "company_import",
   "bolagsverket_enrichment",
   "domain_enrichment",
   "tech_scan",
+  "hubspot_crm_sync",
 ];
 
 function sleep(ms: number) {
@@ -60,6 +62,9 @@ async function scheduledJobHasBacklog(
       // Cursor/exhaustion is handled inside the import; always allow a pass
       // when Schedule is on. Further passes use shouldContinueScheduledJob.
       return true;
+    case "hubspot_crm_sync":
+      // Full pull each night; no incremental backlog.
+      return true;
   }
 }
 
@@ -69,6 +74,7 @@ async function shouldContinueScheduledJob(
   maxItems: number
 ): Promise<boolean> {
   if (jobType === "scb_directory_sync") return false;
+  if (jobType === "hubspot_crm_sync") return false;
   if (jobType === "company_import") {
     // Another chunk only if this one filled the batch cap.
     return maxItems > 0 && result.processed >= maxItems;
@@ -224,6 +230,25 @@ async function runDirectorySync(
   };
 }
 
+async function runHubSpotCrmSync(
+  runId: string
+): Promise<{ processed: number; errors: number; message: string }> {
+  const result = await runHubSpotCrmSyncJob({
+    onProgress: async (progress) => {
+      await updateRadarJobRunProgress(runId, {
+        message: progress.message,
+        processedCount: progress.processed,
+        errorCount: progress.errors,
+      });
+    },
+  });
+  return {
+    processed: result.processed,
+    errors: result.errors,
+    message: result.message,
+  };
+}
+
 async function executeJobType(
   jobType: RadarJobType,
   runId: string,
@@ -262,6 +287,8 @@ async function executeJobType(
       );
     case "scb_directory_sync":
       return runDirectorySync(runId, trigger);
+    case "hubspot_crm_sync":
+      return runHubSpotCrmSync(runId);
   }
 }
 
@@ -359,7 +386,7 @@ export async function runRadarWorkerTick(options?: {
 
   if (enqueueScheduled) {
     details.push(
-      "Nightly pipeline: company_import → bolagsverket_enrichment → domain_enrichment → tech_scan"
+      "Nightly pipeline: company_import → bolagsverket_enrichment → domain_enrichment → tech_scan → hubspot_crm_sync"
     );
 
     for (const jobType of NIGHTLY_PIPELINE) {

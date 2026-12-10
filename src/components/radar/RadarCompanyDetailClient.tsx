@@ -28,6 +28,8 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui";
+import { AllabolagLink } from "@/components/radar/AllabolagLink";
+import { hubspotScanPlatformMismatch } from "@/lib/radar/hubspotCrmTypes";
 import { formatOrganizationNumber } from "@/lib/radar/orgNumber";
 import {
   formatAnstallningsklassRange,
@@ -215,6 +217,8 @@ export function RadarCompanyDetailClient({
   const [scanning, setScanning] = useState(false);
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [enrichingBv, setEnrichingBv] = useState(false);
+  const [bvFeedback, setBvFeedback] = useState<string | null>(null);
+  const [bvFeedbackError, setBvFeedbackError] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(
     null
@@ -545,25 +549,28 @@ export function RadarCompanyDetailClient({
             variant="secondary"
             disabled={enrichingBv || pending}
             onClick={async () => {
-              setFeedback(null);
-              setError(null);
+              setBvFeedback(null);
+              setBvFeedbackError(false);
               setEnrichingBv(true);
               try {
                 const result = await enrichRadarCompanyBolagsverketAction(
                   company.id
                 );
                 if (!result.ok) {
-                  setError(result.message);
+                  setBvFeedback(result.message);
+                  setBvFeedbackError(true);
                 } else {
-                  setFeedback(result.message);
+                  setBvFeedback(result.message);
+                  setBvFeedbackError(false);
                   refresh();
                 }
               } catch (e) {
-                setError(
+                setBvFeedback(
                   e instanceof Error
                     ? e.message
                     : "Could not refresh from Bolagsverket"
                 );
+                setBvFeedbackError(true);
               } finally {
                 setEnrichingBv(false);
               }
@@ -601,9 +608,26 @@ export function RadarCompanyDetailClient({
             }
           />
         </DrawerFieldRow>
-        {emptyProfitHint ? (
-          <p className="mt-1 text-[11px] text-text-tertiary">
-            {emptyProfitHint}
+        {emptyProfitHint && !bvFeedback ? (
+          <p className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-[11px] text-text-tertiary">
+            <span>{emptyProfitHint}</span>
+            <AllabolagLink
+              organizationNumber={company.organization_number}
+              variant="text"
+              className="text-[11px]"
+            />
+          </p>
+        ) : null}
+        {bvFeedback ? (
+          <p
+            className={`mt-3 rounded-md border px-2.5 py-1.5 text-sm ${
+              bvFeedbackError
+                ? "border-danger/30 bg-danger/5 text-danger"
+                : "border-border-subtle bg-bg-muted/40 text-text-secondary"
+            }`}
+            role={bvFeedbackError ? "alert" : "status"}
+          >
+            {bvFeedback}
           </p>
         ) : null}
       </DrawerSection>
@@ -669,6 +693,53 @@ export function RadarCompanyDetailClient({
         </div>
       </DrawerSection>
 
+      <DrawerSection title="HubSpot CRM">
+        {company.hubspot_platforms.length === 0 &&
+        company.hubspot_partners.length === 0 ? (
+          <p className="text-sm text-text-tertiary">
+            No Platforms or Partner synced from HubSpot yet. Run HubSpot CRM
+            sync from Jobs.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2 text-sm">
+            <DrawerFieldRow label="Platforms">
+              {company.hubspot_platforms.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {company.hubspot_platforms.map((platform) => (
+                    <Badge key={platform} variant="muted">
+                      {platform}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <QuietValue value={null} />
+              )}
+            </DrawerFieldRow>
+            <DrawerFieldRow label="Partner">
+              {company.hubspot_partners.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {company.hubspot_partners.map((partner) => (
+                    <Badge key={partner} variant="muted">
+                      {partner}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <QuietValue value={null} />
+              )}
+            </DrawerFieldRow>
+            {company.hubspot_crm_synced_at ? (
+              <p className="text-[12px] text-text-tertiary">
+                Synced{" "}
+                {new Date(company.hubspot_crm_synced_at).toLocaleString(
+                  "sv-SE"
+                )}
+              </p>
+            ) : null}
+          </div>
+        )}
+      </DrawerSection>
+
       <DrawerSection
         title="Technologies"
         action={
@@ -723,6 +794,20 @@ export function RadarCompanyDetailClient({
           </Button>
         }
       >
+        {hubspotScanPlatformMismatch(
+          company.hubspot_platforms,
+          company.technologies_detail
+            .filter((t) => t.outcome === "identified")
+            .map((t) => t.technology_name)
+        ) ? (
+          <p
+            className="mb-2 rounded-md border border-status-warning/30 bg-status-warning-subtle px-2.5 py-1.5 text-sm text-status-warning"
+            role="status"
+          >
+            HubSpot platforms and scanned technologies look different — review
+            both sources.
+          </p>
+        ) : null}
         <ul className="flex flex-col gap-1.5 text-sm">
           {company.technologies_detail.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center gap-2">
@@ -843,9 +928,16 @@ export function RadarCompanyDetailClient({
             <h1 className="truncate text-heading-l text-text-primary">
               {company.name}
             </h1>
-            <p className="mt-0.5 text-sm text-text-secondary">
-              {formatOrganizationNumber(company.organization_number)}
-              {company.county ? ` · ${company.county}` : ""}
+            <p className="mt-0.5 inline-flex flex-wrap items-center gap-1.5 text-sm text-text-secondary">
+              <span className="inline-flex items-center gap-1">
+                {formatOrganizationNumber(company.organization_number)}
+                <AllabolagLink
+                  organizationNumber={company.organization_number}
+                />
+              </span>
+              {company.county ? (
+                <span className="text-text-tertiary">· {company.county}</span>
+              ) : null}
             </p>
           </div>
           {headerActions}

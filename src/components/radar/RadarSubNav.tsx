@@ -45,9 +45,10 @@ export function RadarSubNav({ items }: { items: RadarSubNavItem[] }) {
   );
 }
 
-/** Subnav for Companies / Prospects / Directory. */
+/** Subnav for Companies / Prospects / Directory / HubSpot review. */
 export function radarCompaniesSubNav(
-  inTargetCount: number
+  inTargetCount: number,
+  hubspotReviewCount?: number
 ): RadarSubNavItem[] {
   const count = inTargetCount.toLocaleString("en-US");
   return [
@@ -57,6 +58,13 @@ export function radarCompaniesSubNav(
     },
     { href: ROUTES.radarProspects, label: "Prospects" },
     { href: ROUTES.radarSearch, label: "Directory" },
+    {
+      href: ROUTES.radarHubspotReview,
+      label:
+        hubspotReviewCount && hubspotReviewCount > 0
+          ? `HubSpot review · ${hubspotReviewCount.toLocaleString("en-US")}`
+          : "HubSpot review",
+    },
   ];
 }
 

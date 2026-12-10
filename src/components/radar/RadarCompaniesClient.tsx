@@ -11,7 +11,15 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, ExternalLink, Group, Loader2, Square } from "lucide-react";
+import {
+  Check,
+  ExternalLink,
+  Group,
+  Loader2,
+  RefreshCw,
+  Square,
+  Wand2,
+} from "lucide-react";
 import {
   addRadarDomainAction,
   clearRadarProspectAction,
@@ -27,6 +35,7 @@ import {
   ListSearchInput,
   ListTableToolbar,
 } from "@/components/ListTableToolbar";
+import { AllabolagLink } from "@/components/radar/AllabolagLink";
 import { RadarCompanyDrawer } from "@/components/radar/RadarCompanyDrawer";
 import { RadarSettingsGear } from "@/components/radar/RadarSettingsGear";
 import {
@@ -60,6 +69,7 @@ type Props = {
   companies: RadarCompanyListItem[];
   audiences: RadarAudience[];
   lists: RadarProspectList[];
+  hubspotReviewCount?: number;
 };
 
 type GroupBy = "none" | "county" | "sni" | "turnover" | "audience" | "prospect";
@@ -72,6 +82,8 @@ type SortKey =
   | "employees"
   | "domain"
   | "technology"
+  | "platform"
+  | "partner"
   | "prospect";
 
 const GROUP_OPTIONS: { id: GroupBy; label: string }[] = [
@@ -350,7 +362,7 @@ function DomainCell({
             </span>
             <button
               type="button"
-              className="text-[13px] text-text-tertiary hover:text-text-primary disabled:opacity-50"
+              className="inline-flex shrink-0 items-center text-text-tertiary hover:text-text-primary disabled:opacity-50"
               disabled={busy}
               title={
                 error
@@ -358,11 +370,11 @@ function DomainCell({
                   : "Guess domain from company name"
               }
               aria-label={
-                error ? `No domain found. Try guess again` : "Guess domain"
+                error ? "No domain found. Try guess again" : "Guess domain"
               }
               onClick={() => void guess()}
             >
-              Guess
+              <Wand2 className="h-3 w-3" aria-hidden />
             </button>
             {error ? (
               <span
@@ -436,15 +448,17 @@ function DomainCell({
       </button>
       <button
         type="button"
-        className="inline-flex shrink-0 items-center gap-1 text-[12px] text-text-tertiary hover:text-text-primary disabled:opacity-50"
+        className="inline-flex shrink-0 items-center text-text-tertiary hover:text-text-primary disabled:opacity-50"
         disabled={busy}
+        title="Guess domain from company name"
+        aria-label="Guess domain"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => void guess()}
       >
         {guessing ? (
           <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
         ) : (
-          "Guess"
+          <Wand2 className="h-3 w-3" aria-hidden />
         )}
       </button>
     </div>
@@ -512,11 +526,12 @@ function TechCell({
           {hostname ? (
             <button
               type="button"
-              className="shrink-0 text-[12px] text-text-tertiary hover:text-text-primary"
+              className="inline-flex shrink-0 items-center text-text-tertiary hover:text-text-primary"
               title="Scan technology again"
+              aria-label="Scan technology again"
               onClick={() => void scan()}
             >
-              Scan
+              <RefreshCw className="h-3 w-3" aria-hidden />
             </button>
           ) : null}
         </>
@@ -526,7 +541,7 @@ function TechCell({
         <>
           <button
             type="button"
-            className="text-[13px] text-text-tertiary hover:text-text-primary"
+            className="inline-flex shrink-0 items-center text-text-tertiary hover:text-text-primary"
             title={
               error
                 ? `${error} — click to try again`
@@ -537,7 +552,7 @@ function TechCell({
             }
             onClick={() => void scan()}
           >
-            Scan
+            <RefreshCw className="h-3 w-3" aria-hidden />
           </button>
           {error ? (
             <span
@@ -725,6 +740,7 @@ export function RadarCompaniesClient({
   companies,
   audiences,
   lists,
+  hubspotReviewCount = 0,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -736,6 +752,8 @@ export function RadarCompaniesClient({
   const [customerFilterIds, setCustomerFilterIds] = useState<string[]>([]);
   const [prospectFilterIds, setProspectFilterIds] = useState<string[]>([]);
   const [techFilterIds, setTechFilterIds] = useState<string[]>([]);
+  const [platformFilterIds, setPlatformFilterIds] = useState<string[]>([]);
+  const [partnerFilterIds, setPartnerFilterIds] = useState<string[]>([]);
   const [groupBy, setGroupBy] = useState<GroupBy>("none");
   const [sortKey, setSortKey] = useState<SortKey>("name");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
@@ -850,6 +868,30 @@ export function RadarCompaniesClient({
       .map((name) => ({ id: name, name }));
   }, [rows]);
 
+  const platformOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of rows) {
+      for (const platform of c.hubspot_platforms) {
+        if (platform.trim()) set.add(platform.trim());
+      }
+    }
+    return [...set]
+      .sort(compareTextSv)
+      .map((name) => ({ id: name, name }));
+  }, [rows]);
+
+  const partnerOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of rows) {
+      for (const partner of c.hubspot_partners) {
+        if (partner.trim()) set.add(partner.trim());
+      }
+    }
+    return [...set]
+      .sort(compareTextSv)
+      .map((name) => ({ id: name, name }));
+  }, [rows]);
+
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const audienceNames = new Set(
@@ -875,7 +917,21 @@ export function RadarCompaniesClient({
         const techHit = c.technologies.some((t) =>
           t.toLowerCase().includes(needle)
         );
-        if (!nameHit && !orgHit && !sniHit && !domainHit && !techHit) {
+        const platformHit = c.hubspot_platforms.some((p) =>
+          p.toLowerCase().includes(needle)
+        );
+        const partnerHit = c.hubspot_partners.some((p) =>
+          p.toLowerCase().includes(needle)
+        );
+        if (
+          !nameHit &&
+          !orgHit &&
+          !sniHit &&
+          !domainHit &&
+          !techHit &&
+          !platformHit &&
+          !partnerHit
+        ) {
           return false;
         }
       }
@@ -911,6 +967,18 @@ export function RadarCompaniesClient({
           return false;
         }
       }
+      if (platformFilterIds.length > 0) {
+        if (
+          !c.hubspot_platforms.some((p) => platformFilterIds.includes(p))
+        ) {
+          return false;
+        }
+      }
+      if (partnerFilterIds.length > 0) {
+        if (!c.hubspot_partners.some((p) => partnerFilterIds.includes(p))) {
+          return false;
+        }
+      }
       return true;
     });
   }, [
@@ -924,6 +992,8 @@ export function RadarCompaniesClient({
     customerFilterIds,
     prospectFilterIds,
     techFilterIds,
+    platformFilterIds,
+    partnerFilterIds,
   ]);
 
   const sorted = useMemo(() => {
@@ -961,6 +1031,18 @@ export function RadarCompaniesClient({
           cmp = compareTextSv(
             a.technologies.join(", "),
             b.technologies.join(", ")
+          );
+          break;
+        case "platform":
+          cmp = compareTextSv(
+            a.hubspot_platforms.join(", "),
+            b.hubspot_platforms.join(", ")
+          );
+          break;
+        case "partner":
+          cmp = compareTextSv(
+            a.hubspot_partners.join(", "),
+            b.hubspot_partners.join(", ")
           );
           break;
         case "prospect":
@@ -1099,6 +1181,32 @@ export function RadarCompaniesClient({
       );
     }
 
+    for (const id of platformFilterIds) {
+      chips.push(
+        <RemovableFilterChip
+          key={`platform-${id}`}
+          prefix="Platform"
+          label={id}
+          onRemove={() =>
+            setPlatformFilterIds((prev) => prev.filter((x) => x !== id))
+          }
+        />
+      );
+    }
+
+    for (const id of partnerFilterIds) {
+      chips.push(
+        <RemovableFilterChip
+          key={`partner-${id}`}
+          prefix="Partner"
+          label={id}
+          onRemove={() =>
+            setPartnerFilterIds((prev) => prev.filter((x) => x !== id))
+          }
+        />
+      );
+    }
+
     return chips;
   }, [
     audienceFilterIds,
@@ -1111,6 +1219,8 @@ export function RadarCompaniesClient({
     customerFilterIds,
     prospectFilterIds,
     techFilterIds,
+    platformFilterIds,
+    partnerFilterIds,
   ]);
 
   const hasActiveFilter =
@@ -1121,7 +1231,9 @@ export function RadarCompaniesClient({
     turnoverFilterIds.length > 0 ||
     customerFilterIds.length > 0 ||
     prospectFilterIds.length > 0 ||
-    techFilterIds.length > 0;
+    techFilterIds.length > 0 ||
+    platformFilterIds.length > 0 ||
+    partnerFilterIds.length > 0;
 
   const filteredNotInteresting = useMemo(
     () => filtered.filter((c) => c.prospect_status !== "interesting"),
@@ -1181,7 +1293,7 @@ export function RadarCompaniesClient({
       id: "name",
       header: "Company",
       sortable: true,
-      width: "18%",
+      width: "16%",
       cell: (c) => (
         <span className="flex min-w-0 items-baseline gap-1.5">
           <Link
@@ -1196,8 +1308,9 @@ export function RadarCompaniesClient({
           >
             {c.name}
           </Link>
-          <span className="shrink-0 text-[11px] tabular-nums text-text-tertiary">
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] tabular-nums text-text-tertiary">
             {formatOrganizationNumber(c.organization_number)}
+            <AllabolagLink organizationNumber={c.organization_number} />
           </span>
           {c.matched_customer_name ? (
             <Badge variant="success">Customer</Badge>
@@ -1210,7 +1323,7 @@ export function RadarCompaniesClient({
       id: "domain",
       header: "Domain",
       sortable: true,
-      width: "12%",
+      width: "11%",
       cell: (c) => (
         <DomainCell
           company={c}
@@ -1230,7 +1343,7 @@ export function RadarCompaniesClient({
       header: "SNI",
       sortable: true,
       secondary: true,
-      width: "17%",
+      width: "7%",
       cell: (c) => {
         const { code, label } = formatSniDisplay(c);
         if (!code) return null;
@@ -1240,9 +1353,6 @@ export function RadarCompaniesClient({
             title={label ? `${code} – ${label}` : code}
           >
             {code}
-            {label ? (
-              <span className="text-text-tertiary"> · {label}</span>
-            ) : null}
           </span>
         );
       },
@@ -1252,7 +1362,7 @@ export function RadarCompaniesClient({
       header: "County",
       sortable: true,
       secondary: true,
-      width: "9%",
+      width: "8%",
       cell: (c) =>
         c.county ? (
           <span className="truncate text-[13px]">{c.county}</span>
@@ -1263,7 +1373,7 @@ export function RadarCompaniesClient({
       header: "Emp.",
       sortable: true,
       secondary: true,
-      width: "7%",
+      width: "6%",
       cell: (c) => {
         const label = employeesLabel(c);
         return label ? (
@@ -1276,7 +1386,7 @@ export function RadarCompaniesClient({
       header: "Revenue",
       sortable: true,
       secondary: true,
-      width: "9%",
+      width: "8%",
       cell: (c) => {
         const cell = revenueCell(c);
         if (!cell) return null;
@@ -1295,7 +1405,7 @@ export function RadarCompaniesClient({
       header: "Profit",
       sortable: true,
       secondary: true,
-      width: "8%",
+      width: "7%",
       cell: (c) => {
         const cell = profitCell(c);
         if (!cell) return null;
@@ -1314,7 +1424,7 @@ export function RadarCompaniesClient({
       header: "Tech",
       sortable: true,
       secondary: true,
-      width: "9%",
+      width: "8%",
       cell: (c) => (
         <TechCell
           companyId={c.id}
@@ -1326,6 +1436,38 @@ export function RadarCompaniesClient({
           }}
         />
       ),
+    },
+    {
+      id: "platform",
+      header: "Platform",
+      sortable: true,
+      secondary: true,
+      width: "9%",
+      cell: (c) => {
+        if (c.hubspot_platforms.length === 0) return null;
+        const label = c.hubspot_platforms.join(", ");
+        return (
+          <span className="block truncate text-[13px]" title={label}>
+            {label}
+          </span>
+        );
+      },
+    },
+    {
+      id: "partner",
+      header: "Partner",
+      sortable: true,
+      secondary: true,
+      width: "9%",
+      cell: (c) => {
+        if (c.hubspot_partners.length === 0) return null;
+        const label = c.hubspot_partners.join(", ");
+        return (
+          <span className="block truncate text-[13px]" title={label}>
+            {label}
+          </span>
+        );
+      },
     },
     {
       id: "prospect",
@@ -1370,7 +1512,7 @@ export function RadarCompaniesClient({
       ),
       sortable: !hasActiveFilter,
       secondary: true,
-      width: "10%",
+      width: "9%",
       cell: (c) => (
         <ProspectCell
           companyId={c.id}
@@ -1402,7 +1544,9 @@ export function RadarCompaniesClient({
       >
         <RadarSettingsGear />
       </PageHeader>
-      <RadarSubNav items={radarCompaniesSubNav(companies.length)} />
+      <RadarSubNav
+        items={radarCompaniesSubNav(companies.length, hubspotReviewCount)}
+      />
 
       <div>
         <ListTableToolbar
@@ -1486,6 +1630,24 @@ export function RadarCompaniesClient({
                     options: techOptions,
                     selectedIds: techFilterIds,
                     onChange: setTechFilterIds,
+                    searchable: true,
+                  },
+                  {
+                    id: "platform",
+                    label: "HubSpot platform",
+                    allLabel: "All platforms",
+                    options: platformOptions,
+                    selectedIds: platformFilterIds,
+                    onChange: setPlatformFilterIds,
+                    searchable: true,
+                  },
+                  {
+                    id: "partner",
+                    label: "HubSpot partner",
+                    allLabel: "All partners",
+                    options: partnerOptions,
+                    selectedIds: partnerFilterIds,
+                    onChange: setPartnerFilterIds,
                     searchable: true,
                   },
                 ]}

@@ -18,11 +18,13 @@ import { ROUTES } from "@/lib/routes";
 type Props = {
   initialDirectoryCount: number;
   inTargetCount: number;
+  hubspotReviewCount?: number;
 };
 
 export function RadarSearchClient({
   initialDirectoryCount,
   inTargetCount,
+  hubspotReviewCount = 0,
 }: Props) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<RadarSearchHit[]>([]);
@@ -150,7 +152,9 @@ export function RadarSearchClient({
       >
         <RadarSettingsGear />
       </PageHeader>
-      <RadarSubNav items={radarCompaniesSubNav(inTargetCount)} />
+      <RadarSubNav
+        items={radarCompaniesSubNav(inTargetCount, hubspotReviewCount)}
+      />
 
       <Panel>
         <div className="flex flex-col gap-3 p-4">
