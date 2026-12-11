@@ -228,6 +228,7 @@ export async function updateScopeComponentAction(input: {
   componentId: string;
   name?: string;
   sortOrder?: number;
+  locale?: TranslationLang;
 }) {
   await requireScopeActor();
   await updateScopeComponent(input);
@@ -258,6 +259,7 @@ export async function createScopeFeatureAction(input: {
 export async function updateScopeFeatureAction(input: {
   catalogId: string;
   featureId: string;
+  locale?: TranslationLang;
   kind?: ScopeFeatureKind;
   name?: string;
   description?: string;

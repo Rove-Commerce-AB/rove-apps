@@ -9,6 +9,15 @@ import {
 
 const COUNTED: ScopePrio[] = ["must", "should", "could"];
 
+export type ScopeComponentSummary = {
+  id: string;
+  name: string;
+  sort: number;
+  count: number;
+  hours: number;
+  price: number;
+};
+
 export type ScopeSummary = {
   mode: ScopeEstimateMode;
   riskPercent: number;
@@ -16,6 +25,8 @@ export type ScopeSummary = {
     ScopePrio,
     { count: number; hours: number; price: number }
   >;
+  /** Must/Should/Could totals per component (excludes Won't). */
+  byComponent: ScopeComponentSummary[];
   countedHours: number;
   countedHoursWithRisk: number;
   countedPrice: number;
@@ -48,6 +59,7 @@ export function buildScopeSummary(input: {
 
   const componentIds = new Set(input.decisions.map((d) => d.component_id));
   const decidedComponents = new Set<string>();
+  const byComponent = new Map<string, ScopeComponentSummary>();
 
   for (const d of input.decisions) {
     const hours = sumRoleHours({
@@ -61,6 +73,24 @@ export function buildScopeSummary(input: {
     byPrio[d.prio].count += 1;
     byPrio[d.prio].hours += hours;
     byPrio[d.prio].price += price;
+
+    const comp =
+      byComponent.get(d.component_id) ??
+      ({
+        id: d.component_id,
+        name: d.component_name,
+        sort: d.component_sort,
+        count: 0,
+        hours: 0,
+        price: 0,
+      } satisfies ScopeComponentSummary);
+    if (d.prio !== "wont") {
+      comp.count += 1;
+      comp.hours += hours;
+      comp.price += price;
+    }
+    byComponent.set(d.component_id, comp);
+
     // Component "visited" if any non-default engagement: note, open Q, or prio != wont with size/hours
     if (
       d.note.trim() ||
@@ -82,10 +112,15 @@ export function buildScopeSummary(input: {
   const countedHoursWithRisk = countedHours * (1 + risk);
   const countedPriceWithRisk = countedPrice * (1 + risk);
 
+  const byComponentList = [...byComponent.values()].sort(
+    (a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "sv")
+  );
+
   return {
     mode: input.mode,
     riskPercent: input.riskPercent,
     byPrio,
+    byComponent: byComponentList,
     countedHours,
     countedHoursWithRisk,
     countedPrice,

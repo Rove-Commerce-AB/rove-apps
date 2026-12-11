@@ -95,6 +95,7 @@ export function ScopeWorkshopClient({
       return {
         id: c.id,
         name: c.name,
+        catalog_name: c.catalog_name,
         is_session_component: c.is_session_component,
         count: tallies?.count ?? 0,
         mustCount: tallies?.mustCount ?? 0,
@@ -197,6 +198,7 @@ export function ScopeWorkshopClient({
         {
           id,
           name,
+          catalog_name: name,
           sort_order: prev.length,
           is_session_component: true,
         },
@@ -213,20 +215,37 @@ export function ScopeWorkshopClient({
   }
 
   async function renameSessionComponent(id: string, nextName: string) {
+    const current = sessionComponents.find((c) => c.id === id);
+    const catalogName = current?.catalog_name ?? nextName;
+    const storedName =
+      !current?.is_session_component && nextName === catalogName
+        ? ""
+        : nextName;
+    const displayName = storedName || catalogName;
     setError(null);
     setSessionComponents((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, name: nextName } : c))
+      prev.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: displayName,
+              catalog_name: c.is_session_component
+                ? displayName
+                : c.catalog_name,
+            }
+          : c
+      )
     );
     setDecisions((prev) =>
       prev.map((d) =>
-        d.component_id === id ? { ...d, component_name: nextName } : d
+        d.component_id === id ? { ...d, component_name: displayName } : d
       )
     );
     try {
       await renameScopeSessionComponentAction({
         sessionId: session.id,
         componentId: id,
-        name: nextName,
+        name: storedName,
       });
       startTransition(() => router.refresh());
     } catch (e) {
@@ -385,7 +404,7 @@ export function ScopeWorkshopClient({
         <p className="text-[13px] text-status-success">{feedback}</p>
       ) : null}
 
-      <div className="grid gap-3 xl:grid-cols-[260px_minmax(0,1fr)_220px]">
+      <div className="grid gap-3 xl:grid-cols-[260px_minmax(0,1fr)_300px]">
         <Panel>
           <div className="flex max-h-[calc(100vh-11rem)] flex-col">
             <nav className="flex-1 overflow-auto p-1.5">
@@ -440,22 +459,33 @@ export function ScopeWorkshopClient({
           <div className="flex flex-col">
             <div className="group/header flex items-start justify-between gap-2 border-b border-border-subtle px-3 py-2">
               <div className="min-w-0 flex-1">
-                {activeComponent?.is_session_component ? (
+                {activeComponent ? (
                   <input
                     className={`${ghostInput} text-[15px] font-semibold`}
                     defaultValue={activeComponent.name}
-                    key={`comp-name-${activeComponent.id}`}
+                    key={`comp-name-${activeComponent.id}-${activeComponent.name}`}
                     disabled={pending}
                     aria-label="Component name"
+                    title={
+                      activeComponent.is_session_component
+                        ? "Session-only component"
+                        : activeComponent.name !== activeComponent.catalog_name
+                          ? `Catalog: ${activeComponent.catalog_name}`
+                          : undefined
+                    }
                     onBlur={(e) => {
                       const next = e.target.value.trim();
-                      if (!next || next === activeComponent.name) return;
+                      if (!next) {
+                        e.target.value = activeComponent.name;
+                        return;
+                      }
+                      if (next === activeComponent.name) return;
                       void renameSessionComponent(activeComponent.id, next);
                     }}
                   />
                 ) : (
                   <h2 className="px-1.5 text-[15px] font-semibold text-text-primary">
-                    {activeComponent?.name ?? "Component"}
+                    Component
                   </h2>
                 )}
                 <p className="px-1.5 text-[11px] text-text-tertiary">
@@ -825,6 +855,32 @@ export function ScopeWorkshopClient({
                   </li>
                 ))}
               </ul>
+              {summary.byComponent.length > 0 ? (
+                <div className="border-t border-border-subtle pt-2">
+                  <p className="mb-1 text-[11px] font-medium text-text-tertiary">
+                    Per component
+                  </p>
+                  <ul className="space-y-0.5 text-[12px] text-text-secondary">
+                    {summary.byComponent.map((c) => (
+                      <li key={c.id} className="flex justify-between gap-2">
+                        <span className="flex min-w-0 items-baseline gap-1">
+                          <span className="min-w-0 truncate" title={c.name}>
+                            {c.name}
+                          </span>
+                          <span className="shrink-0 text-text-tertiary">
+                            ({c.count})
+                          </span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-text-tertiary">
+                          {session.estimate_mode === "tshirt"
+                            ? formatSek(c.price)
+                            : `${c.hours.toFixed(0)} h`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {priceList ? (
                 <details className="border-t border-border-subtle pt-2 text-[11px] text-text-tertiary">
                   <summary className="cursor-pointer text-text-secondary">

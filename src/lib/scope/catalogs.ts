@@ -125,7 +125,9 @@ export async function listScopeCatalogs(): Promise<ScopeCatalogListItem[]> {
 }
 
 export async function getScopeCatalogTree(
-  catalogId: string
+  catalogId: string,
+  /** When set (and ≠ source), component/issue text comes from translations. */
+  editLocale?: TranslationLang
 ): Promise<{
   id: string;
   key: string;
@@ -133,6 +135,7 @@ export async function getScopeCatalogTree(
   description: string;
   source_locale: TranslationLang;
   available_locales: TranslationLang[];
+  edit_locale: TranslationLang;
   components: ScopeCatalogComponent[];
 } | null> {
   const { rows: catalogs } = await cloudSqlPool.query(
@@ -172,26 +175,54 @@ export async function getScopeCatalogTree(
   }
   const localeOrder: TranslationLang[] = ["en", "sv", "pl"];
   const availableLocales = localeOrder.filter((l) => localeSet.has(l));
+  const locale =
+    editLocale && localeSet.has(editLocale) ? editLocale : sourceLocale;
+  const useTranslation = locale !== sourceLocale;
 
   const { rows: components } = await cloudSqlPool.query(
-    `SELECT id, name, sort_order
-     FROM scope_components
-     WHERE catalog_id = $1
-       AND session_id IS NULL
-     ORDER BY sort_order ASC, name ASC`,
-    [catalogId]
+    useTranslation
+      ? `SELECT c.id,
+                COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS name,
+                c.sort_order
+         FROM scope_components c
+         LEFT JOIN scope_component_translations ct
+           ON ct.component_id = c.id AND ct.locale = $2
+         WHERE c.catalog_id = $1
+           AND c.session_id IS NULL
+         ORDER BY c.sort_order ASC, name ASC`
+      : `SELECT id, name, sort_order
+         FROM scope_components
+         WHERE catalog_id = $1
+           AND session_id IS NULL
+         ORDER BY sort_order ASC, name ASC`,
+    useTranslation ? [catalogId, locale] : [catalogId]
   );
   const { rows: features } = await cloudSqlPool.query(
-    `SELECT f.id, f.component_id, f.kind, f.name, f.description, f.coach_prompt,
-            f.default_prio, f.default_hours_pm, f.default_hours_spec,
-            f.default_hours_ux, f.default_hours_be, f.default_hours_fe,
-            f.default_tshirt, f.sort_order
-     FROM scope_features f
-     JOIN scope_components c ON c.id = f.component_id
-     WHERE c.catalog_id = $1
-       AND f.session_id IS NULL
-     ORDER BY c.sort_order ASC, f.sort_order ASC, f.name ASC`,
-    [catalogId]
+    useTranslation
+      ? `SELECT f.id, f.component_id, f.kind,
+                COALESCE(NULLIF(BTRIM(ft.name), ''), f.name) AS name,
+                COALESCE(NULLIF(BTRIM(ft.description), ''), f.description) AS description,
+                COALESCE(NULLIF(BTRIM(ft.coach_prompt), ''), f.coach_prompt) AS coach_prompt,
+                f.default_prio, f.default_hours_pm, f.default_hours_spec,
+                f.default_hours_ux, f.default_hours_be, f.default_hours_fe,
+                f.default_tshirt, f.sort_order
+         FROM scope_features f
+         JOIN scope_components c ON c.id = f.component_id
+         LEFT JOIN scope_feature_translations ft
+           ON ft.feature_id = f.id AND ft.locale = $2
+         WHERE c.catalog_id = $1
+           AND f.session_id IS NULL
+         ORDER BY c.sort_order ASC, f.sort_order ASC, name ASC`
+      : `SELECT f.id, f.component_id, f.kind, f.name, f.description, f.coach_prompt,
+                f.default_prio, f.default_hours_pm, f.default_hours_spec,
+                f.default_hours_ux, f.default_hours_be, f.default_hours_fe,
+                f.default_tshirt, f.sort_order
+         FROM scope_features f
+         JOIN scope_components c ON c.id = f.component_id
+         WHERE c.catalog_id = $1
+           AND f.session_id IS NULL
+         ORDER BY c.sort_order ASC, f.sort_order ASC, f.name ASC`,
+    useTranslation ? [catalogId, locale] : [catalogId]
   );
 
   const byComponent = new Map<string, ScopeCatalogFeature[]>();
@@ -224,6 +255,7 @@ export async function getScopeCatalogTree(
     description: String(catalog.description ?? ""),
     source_locale: sourceLocale,
     available_locales: availableLocales,
+    edit_locale: locale,
     components: components.map((row) => {
       const id = String(row.id);
       return {
@@ -339,7 +371,40 @@ export async function updateScopeComponent(input: {
   componentId: string;
   name?: string;
   sortOrder?: number;
+  /** When set and ≠ catalog source, name is written to translations. */
+  locale?: TranslationLang;
 }): Promise<void> {
+  const { rows: meta } = await cloudSqlPool.query<{
+    source_locale: string;
+  }>(
+    `SELECT cat.source_locale
+     FROM scope_components c
+     JOIN scope_catalogs cat ON cat.id = c.catalog_id
+     WHERE c.id = $1 AND c.session_id IS NULL`,
+    [input.componentId]
+  );
+  if (!meta[0]) throw new Error("Component not found");
+  const sourceLocale = isTranslationLang(String(meta[0].source_locale))
+    ? (meta[0].source_locale as TranslationLang)
+    : "en";
+  const locale =
+    input.locale && isTranslationLang(input.locale)
+      ? input.locale
+      : sourceLocale;
+
+  if (locale !== sourceLocale && input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new Error("Component name is required");
+    await cloudSqlPool.query(
+      `INSERT INTO scope_component_translations (component_id, locale, name, updated_at)
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (component_id, locale)
+       DO UPDATE SET name = EXCLUDED.name, updated_at = now()`,
+      [input.componentId, locale, name]
+    );
+    return;
+  }
+
   const sets: string[] = [];
   const params: unknown[] = [];
   function add(column: string, value: unknown) {
@@ -399,6 +464,8 @@ export async function createScopeFeature(input: {
 
 export async function updateScopeFeature(input: {
   featureId: string;
+  /** When set and ≠ catalog source, name/description/coach go to translations. */
+  locale?: TranslationLang;
   kind?: ScopeFeatureKind;
   name?: string;
   description?: string;
@@ -412,6 +479,27 @@ export async function updateScopeFeature(input: {
   defaultTshirt?: ScopeTshirtSize | null;
   sortOrder?: number;
 }): Promise<void> {
+  const { rows: existingRows } = await cloudSqlPool.query(
+    `SELECT f.id, f.name, f.description, f.coach_prompt, cat.source_locale
+     FROM scope_features f
+     JOIN scope_components c ON c.id = f.component_id
+     JOIN scope_catalogs cat ON cat.id = c.catalog_id
+     WHERE f.id = $1 AND f.session_id IS NULL AND c.session_id IS NULL
+     LIMIT 1`,
+    [input.featureId]
+  );
+  const existing = existingRows[0];
+  if (!existing) throw new Error("Feature not found");
+
+  const sourceLocale = isTranslationLang(String(existing.source_locale))
+    ? (existing.source_locale as TranslationLang)
+    : "en";
+  const editLocale =
+    input.locale && isTranslationLang(input.locale)
+      ? input.locale
+      : sourceLocale;
+  const editingTranslation = editLocale !== sourceLocale;
+
   const sets: string[] = [];
   const params: unknown[] = [];
   function add(column: string, value: unknown) {
@@ -419,13 +507,15 @@ export async function updateScopeFeature(input: {
     sets.push(`${column} = $${params.length}`);
   }
   if (input.kind !== undefined) add("kind", input.kind);
-  if (input.name !== undefined) {
-    const name = input.name.trim();
-    if (!name) throw new Error("Feature name is required");
-    add("name", name);
+  if (!editingTranslation) {
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name) throw new Error("Feature name is required");
+      add("name", name);
+    }
+    if (input.description !== undefined) add("description", input.description);
+    if (input.coachPrompt !== undefined) add("coach_prompt", input.coachPrompt);
   }
-  if (input.description !== undefined) add("description", input.description);
-  if (input.coachPrompt !== undefined) add("coach_prompt", input.coachPrompt);
   if (input.defaultPrio !== undefined) add("default_prio", input.defaultPrio);
   if (input.defaultHoursPm !== undefined)
     add("default_hours_pm", input.defaultHoursPm);
@@ -440,16 +530,58 @@ export async function updateScopeFeature(input: {
   if (input.defaultTshirt !== undefined)
     add("default_tshirt", input.defaultTshirt);
   if (input.sortOrder !== undefined) add("sort_order", input.sortOrder);
-  if (sets.length === 0) return;
-  params.push(input.featureId);
-  const { rowCount } = await cloudSqlPool.query(
-    `UPDATE scope_features
-     SET ${sets.join(", ")}
-     WHERE id = $${params.length}
-       AND session_id IS NULL`,
-    params
-  );
-  if (!rowCount) throw new Error("Feature not found");
+  if (sets.length > 0) {
+    params.push(input.featureId);
+    const { rowCount } = await cloudSqlPool.query(
+      `UPDATE scope_features
+       SET ${sets.join(", ")}
+       WHERE id = $${params.length}
+         AND session_id IS NULL`,
+      params
+    );
+    if (!rowCount) throw new Error("Feature not found");
+  }
+
+  if (
+    editingTranslation &&
+    (input.name !== undefined ||
+      input.description !== undefined ||
+      input.coachPrompt !== undefined)
+  ) {
+    const { rows: translationRows } = await cloudSqlPool.query(
+      `SELECT name, description, coach_prompt
+       FROM scope_feature_translations
+       WHERE feature_id = $1 AND locale = $2
+       LIMIT 1`,
+      [input.featureId, editLocale]
+    );
+    const translation = translationRows[0];
+    const name =
+      input.name !== undefined
+        ? input.name.trim()
+        : String(translation?.name ?? existing.name ?? "").trim();
+    if (!name) throw new Error("Feature name is required");
+    const description =
+      input.description !== undefined
+        ? input.description
+        : String(translation?.description ?? existing.description ?? "");
+    const coachPrompt =
+      input.coachPrompt !== undefined
+        ? input.coachPrompt
+        : String(translation?.coach_prompt ?? existing.coach_prompt ?? "");
+    await cloudSqlPool.query(
+      `INSERT INTO scope_feature_translations (
+         feature_id, locale, name, description, coach_prompt, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (feature_id, locale) DO UPDATE
+       SET name = EXCLUDED.name,
+           description = EXCLUDED.description,
+           coach_prompt = EXCLUDED.coach_prompt,
+           updated_at = NOW()`,
+      [input.featureId, editLocale, name, description, coachPrompt]
+    );
+  }
 }
 
 export async function deleteScopeFeature(featureId: string): Promise<void> {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   createScopeComponentAction,
@@ -29,7 +29,7 @@ import {
   TRANSLATION_LANGS,
   type TranslationLang,
 } from "@/lib/translationLang";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES, scopeCatalogHref } from "@/lib/routes";
 
 type CatalogMeta = {
   id: string;
@@ -38,6 +38,7 @@ type CatalogMeta = {
   description: string;
   source_locale: TranslationLang;
   available_locales: TranslationLang[];
+  edit_locale: TranslationLang;
 };
 
 type Props = {
@@ -76,6 +77,7 @@ export function ScopeCatalogEditorClient({
   const [availableLocales, setAvailableLocales] = useState(
     catalog.available_locales
   );
+  const [editLocale, setEditLocale] = useState(catalog.edit_locale);
   const [componentId, setComponentId] = useState(
     initialComponents[0]?.id ?? ""
   );
@@ -89,6 +91,18 @@ export function ScopeCatalogEditorClient({
   const translateTargets = TRANSLATION_LANGS.filter(
     (lang) => lang !== catalog.source_locale
   );
+  const editingTranslation = editLocale !== catalog.source_locale;
+
+  useEffect(() => {
+    setComponents(initialComponents);
+    setAvailableLocales(catalog.available_locales);
+    setEditLocale(catalog.edit_locale);
+    setComponentId((prev) =>
+      initialComponents.some((c) => c.id === prev)
+        ? prev
+        : (initialComponents[0]?.id ?? "")
+    );
+  }, [initialComponents, catalog.available_locales, catalog.edit_locale]);
 
   const active = useMemo(
     () => components.find((c) => c.id === componentId) ?? null,
@@ -102,6 +116,20 @@ export function ScopeCatalogEditorClient({
   function flashSaved() {
     setSavedFlash(true);
     window.setTimeout(() => setSavedFlash(false), 1200);
+  }
+
+  function catalogHrefForLocale(lang: TranslationLang) {
+    const base = scopeCatalogHref(catalog.id);
+    return lang === catalog.source_locale ? base : `${base}?lang=${lang}`;
+  }
+
+  function onEditLocaleChange(lang: TranslationLang) {
+    if (lang === editLocale) return;
+    setEditLocale(lang);
+    setExpandedId(null);
+    startTransition(() => {
+      router.push(catalogHrefForLocale(lang));
+    });
   }
 
   function onTranslateCatalog(targetLang: TranslationLang) {
@@ -120,7 +148,9 @@ export function ScopeCatalogEditorClient({
             `Translated ${result.features} issues → ${TRANSLATION_LANG_LABELS[targetLang]}`
           );
           window.setTimeout(() => setTranslateFlash(null), 4000);
-          refresh();
+          startTransition(() => {
+            router.push(catalogHrefForLocale(targetLang));
+          });
         })
         .catch((e) => {
           setError(
@@ -153,6 +183,7 @@ export function ScopeCatalogEditorClient({
   }
 
   async function addComponent() {
+    if (editingTranslation) return;
     setError(null);
     const trimmed = newComponentName.trim();
     if (!trimmed) return;
@@ -184,6 +215,7 @@ export function ScopeCatalogEditorClient({
         catalogId: catalog.id,
         componentId: id,
         name: nextName,
+        locale: editLocale,
       });
       flashSaved();
       refresh();
@@ -193,6 +225,7 @@ export function ScopeCatalogEditorClient({
   }
 
   async function removeComponent(id: string) {
+    if (editingTranslation) return;
     if (
       !window.confirm(
         "Delete this component and all its issues from the catalog?"
@@ -219,7 +252,7 @@ export function ScopeCatalogEditorClient({
   }
 
   async function addFeature() {
-    if (!active) return;
+    if (!active || editingTranslation) return;
     setError(null);
     const trimmed = newFeatureName.trim();
     if (!trimmed) return;
@@ -289,6 +322,7 @@ export function ScopeCatalogEditorClient({
         ...patch,
         catalogId: catalog.id,
         featureId,
+        locale: editLocale,
       });
       flashSaved();
       refresh();
@@ -298,6 +332,7 @@ export function ScopeCatalogEditorClient({
   }
 
   async function removeFeature(featureId: string) {
+    if (editingTranslation) return;
     if (!window.confirm("Delete this issue from the catalog?")) return;
     setError(null);
     try {
@@ -330,7 +365,7 @@ export function ScopeCatalogEditorClient({
           <input
             className={`${ghostInput} -ml-1.5 text-heading-l font-semibold`}
             value={name}
-            disabled={pending}
+            disabled={pending || editingTranslation}
             aria-label="Catalog name"
             onChange={(e) => setName(e.target.value)}
             onBlur={(e) => {
@@ -346,7 +381,7 @@ export function ScopeCatalogEditorClient({
           <input
             className={`${ghostInput} -ml-1.5 mt-0.5 text-[13px] text-text-secondary placeholder:text-text-tertiary`}
             value={description}
-            disabled={pending}
+            disabled={pending || editingTranslation}
             placeholder="Catalog description…"
             aria-label="Catalog description"
             onChange={(e) => setDescription(e.target.value)}
@@ -357,10 +392,11 @@ export function ScopeCatalogEditorClient({
           />
           <p className="mt-1 px-1.5 text-[11px] text-text-tertiary">
             key {catalog.key} · source{" "}
-            {TRANSLATION_LANG_LABELS[catalog.source_locale]} · locales{" "}
-            {availableLocales
-              .map((l) => TRANSLATION_LANG_LABELS[l])
-              .join(", ")}{" "}
+            {TRANSLATION_LANG_LABELS[catalog.source_locale]} · editing{" "}
+            {TRANSLATION_LANG_LABELS[editLocale]}
+            {editingTranslation
+              ? " (component & issue text only)"
+              : ""}{" "}
             · changes apply to new workshops
             {savedFlash ? (
               <span className="ml-2 text-status-success">Saved</span>
@@ -371,6 +407,27 @@ export function ScopeCatalogEditorClient({
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
+          {availableLocales.length > 1 ? (
+            <label className="flex items-center gap-1.5 text-[12px] text-text-secondary">
+              Language
+              <select
+                className={ghostSelect}
+                value={editLocale}
+                disabled={pending || translating}
+                aria-label="Edit language"
+                onChange={(e) =>
+                  onEditLocaleChange(e.target.value as TranslationLang)
+                }
+              >
+                {availableLocales.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {TRANSLATION_LANG_LABELS[lang]}
+                    {lang === catalog.source_locale ? " (source)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           {translateTargets.map((lang) => (
             <Button
               key={lang}
@@ -382,7 +439,9 @@ export function ScopeCatalogEditorClient({
             >
               {translating
                 ? "Translating…"
-                : `Translate to ${TRANSLATION_LANG_LABELS[lang]}`}
+                : availableLocales.includes(lang)
+                  ? `Re-translate ${TRANSLATION_LANG_LABELS[lang]}`
+                  : `Translate to ${TRANSLATION_LANG_LABELS[lang]}`}
             </Button>
           ))}
           <a
@@ -435,19 +494,27 @@ export function ScopeCatalogEditorClient({
               })}
             </nav>
             <div className="border-t border-border-subtle p-1.5">
-              <input
-                className={`${ghostInput} text-[13px] placeholder:text-text-tertiary`}
-                placeholder="New component…"
-                value={newComponentName}
-                disabled={pending}
-                onChange={(e) => setNewComponentName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void addComponent();
-                }}
-                onBlur={() => {
-                  if (newComponentName.trim()) void addComponent();
-                }}
-              />
+              {editingTranslation ? (
+                <p className="px-1.5 py-1 text-[11px] text-text-tertiary">
+                  Switch to{" "}
+                  {TRANSLATION_LANG_LABELS[catalog.source_locale]} to add
+                  components.
+                </p>
+              ) : (
+                <input
+                  className={`${ghostInput} text-[13px] placeholder:text-text-tertiary`}
+                  placeholder="New component…"
+                  value={newComponentName}
+                  disabled={pending}
+                  onChange={(e) => setNewComponentName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void addComponent();
+                  }}
+                  onBlur={() => {
+                    if (newComponentName.trim()) void addComponent();
+                  }}
+                />
+              )}
             </div>
           </div>
         </Panel>
@@ -460,7 +527,7 @@ export function ScopeCatalogEditorClient({
                   <input
                     className={`${ghostInput} min-w-0 flex-1 text-[15px] font-semibold`}
                     defaultValue={active.name}
-                    key={`comp-name-${active.id}`}
+                    key={`comp-name-${active.id}-${editLocale}`}
                     disabled={pending}
                     aria-label="Component name"
                     onBlur={(e) => {
@@ -469,14 +536,16 @@ export function ScopeCatalogEditorClient({
                       void renameComponent(active.id, next);
                     }}
                   />
-                  <button
-                    type="button"
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-text-tertiary opacity-0 transition-opacity hover:bg-danger/10 hover:text-danger group-hover/header:opacity-100 focus-visible:opacity-100"
-                    disabled={pending}
-                    onClick={() => void removeComponent(active.id)}
-                  >
-                    Delete
-                  </button>
+                  {!editingTranslation ? (
+                    <button
+                      type="button"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-text-tertiary opacity-0 transition-opacity hover:bg-danger/10 hover:text-danger group-hover/header:opacity-100 focus-visible:opacity-100"
+                      disabled={pending}
+                      onClick={() => void removeComponent(active.id)}
+                    >
+                      Delete
+                    </button>
+                  ) : null}
                 </>
               ) : (
                 <h2 className="px-1.5 text-[15px] font-semibold text-text-primary">
@@ -502,7 +571,7 @@ export function ScopeCatalogEditorClient({
                       row.default_hours_fe;
                     return (
                       <li
-                        key={row.id}
+                        key={`${row.id}-${editLocale}`}
                         className="group/row px-2 py-1.5 hover:bg-surface-subtle/60"
                       >
                         <div className="flex items-start gap-1">
@@ -510,7 +579,7 @@ export function ScopeCatalogEditorClient({
                             <input
                               className={`${ghostInput} text-[13px] font-medium`}
                               defaultValue={row.name}
-                              key={`${row.id}-name`}
+                              key={`${row.id}-name-${editLocale}`}
                               disabled={pending}
                               onBlur={(e) => {
                                 const next = e.target.value.trim();
@@ -526,7 +595,7 @@ export function ScopeCatalogEditorClient({
                             <textarea
                               className={`${ghostInput} mt-0.5 min-h-[1.5rem] resize-none text-[12px] leading-snug text-text-tertiary placeholder:text-text-tertiary/70`}
                               defaultValue={row.coach_prompt}
-                              key={`${row.id}-coach`}
+                              key={`${row.id}-coach-${editLocale}`}
                               rows={1}
                               disabled={pending}
                               placeholder="Coach question…"
@@ -572,7 +641,7 @@ export function ScopeCatalogEditorClient({
                                 <textarea
                                   className={`${ghostInput} min-h-[48px] resize-y text-[12px] text-text-secondary placeholder:text-text-tertiary`}
                                   defaultValue={row.description}
-                                  key={`${row.id}-desc`}
+                                  key={`${row.id}-desc-${editLocale}`}
                                   disabled={pending}
                                   placeholder="Description…"
                                   onBlur={(e) => {
@@ -588,107 +657,122 @@ export function ScopeCatalogEditorClient({
                                     });
                                   }}
                                 />
-                                <div className="flex flex-wrap gap-2">
-                                  {HOUR_FIELDS.map(
-                                    ([label, actionKey, localKey]) => {
-                                      const value = row[localKey];
-                                      return (
-                                        <label
-                                          key={actionKey}
-                                          className="flex items-center gap-1 text-[11px] text-text-tertiary"
-                                        >
-                                          {label}
-                                          <input
-                                            type="number"
-                                            min={0}
-                                            step={0.5}
-                                            className={`${ghostSelect} w-12 text-right tabular-nums`}
-                                            defaultValue={value}
-                                            disabled={pending}
-                                            onBlur={(e) => {
-                                              const n = Number(e.target.value);
-                                              if (
-                                                Number.isNaN(n) ||
-                                                n === value
-                                              )
-                                                return;
-                                              patchLocal(row.id, {
-                                                [localKey]: n,
-                                              } as Partial<ScopeCatalogFeature>);
-                                              void saveFeature(row.id, {
-                                                catalogId: catalog.id,
-                                                featureId: row.id,
-                                                [actionKey]: n,
-                                              });
-                                            }}
-                                          />
-                                        </label>
-                                      );
-                                    }
-                                  )}
-                                </div>
+                                {!editingTranslation ? (
+                                  <div className="flex flex-wrap gap-2">
+                                    {HOUR_FIELDS.map(
+                                      ([label, actionKey, localKey]) => {
+                                        const value = row[localKey];
+                                        return (
+                                          <label
+                                            key={actionKey}
+                                            className="flex items-center gap-1 text-[11px] text-text-tertiary"
+                                          >
+                                            {label}
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step={0.5}
+                                              className={`${ghostSelect} w-12 text-right tabular-nums`}
+                                              defaultValue={value}
+                                              disabled={pending}
+                                              onBlur={(e) => {
+                                                const n = Number(
+                                                  e.target.value
+                                                );
+                                                if (
+                                                  Number.isNaN(n) ||
+                                                  n === value
+                                                )
+                                                  return;
+                                                patchLocal(row.id, {
+                                                  [localKey]: n,
+                                                } as Partial<ScopeCatalogFeature>);
+                                                void saveFeature(row.id, {
+                                                  catalogId: catalog.id,
+                                                  featureId: row.id,
+                                                  [actionKey]: n,
+                                                });
+                                              }}
+                                            />
+                                          </label>
+                                        );
+                                      }
+                                    )}
+                                  </div>
+                                ) : null}
                               </div>
                             ) : null}
                           </div>
 
                           <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
-                            <select
-                              className={ghostSelect}
-                              value={row.default_prio}
-                              disabled={pending}
-                              aria-label="Default priority"
-                              onChange={(e) => {
-                                const defaultPrio = e.target
-                                  .value as ScopePrio;
-                                patchLocal(row.id, {
-                                  default_prio: defaultPrio,
-                                });
-                                void saveFeature(row.id, {
-                                  catalogId: catalog.id,
-                                  featureId: row.id,
-                                  defaultPrio,
-                                });
-                              }}
-                            >
-                              {SCOPE_PRIOS.map((prio) => (
-                                <option key={prio} value={prio}>
-                                  {SCOPE_PRIO_LABELS[prio]}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              className={ghostSelect}
-                              value={row.default_tshirt ?? ""}
-                              disabled={pending}
-                              aria-label="Default size"
-                              onChange={(e) => {
-                                const defaultTshirt = (e.target.value ||
-                                  null) as ScopeTshirtSize | null;
-                                patchLocal(row.id, {
-                                  default_tshirt: defaultTshirt,
-                                });
-                                void saveFeature(row.id, {
-                                  catalogId: catalog.id,
-                                  featureId: row.id,
-                                  defaultTshirt,
-                                });
-                              }}
-                            >
-                              <option value="">Size</option>
-                              {SCOPE_TSHIRT_SIZES.map((size) => (
-                                <option key={size} value={size}>
-                                  {size}
-                                </option>
-                              ))}
-                            </select>
-                            <button
-                              type="button"
-                              className="rounded px-1 py-0.5 text-[11px] text-text-tertiary opacity-0 transition-opacity hover:bg-danger/10 hover:text-danger group-hover/row:opacity-100 focus-visible:opacity-100"
-                              disabled={pending}
-                              onClick={() => void removeFeature(row.id)}
-                            >
-                              ×
-                            </button>
+                            {!editingTranslation ? (
+                              <>
+                                <select
+                                  className={ghostSelect}
+                                  value={row.default_prio}
+                                  disabled={pending}
+                                  aria-label="Default priority"
+                                  onChange={(e) => {
+                                    const defaultPrio = e.target
+                                      .value as ScopePrio;
+                                    patchLocal(row.id, {
+                                      default_prio: defaultPrio,
+                                    });
+                                    void saveFeature(row.id, {
+                                      catalogId: catalog.id,
+                                      featureId: row.id,
+                                      defaultPrio,
+                                    });
+                                  }}
+                                >
+                                  {SCOPE_PRIOS.map((prio) => (
+                                    <option key={prio} value={prio}>
+                                      {SCOPE_PRIO_LABELS[prio]}
+                                    </option>
+                                  ))}
+                                </select>
+                                <select
+                                  className={ghostSelect}
+                                  value={row.default_tshirt ?? ""}
+                                  disabled={pending}
+                                  aria-label="Default size"
+                                  onChange={(e) => {
+                                    const defaultTshirt = (e.target.value ||
+                                      null) as ScopeTshirtSize | null;
+                                    patchLocal(row.id, {
+                                      default_tshirt: defaultTshirt,
+                                    });
+                                    void saveFeature(row.id, {
+                                      catalogId: catalog.id,
+                                      featureId: row.id,
+                                      defaultTshirt,
+                                    });
+                                  }}
+                                >
+                                  <option value="">Size</option>
+                                  {SCOPE_TSHIRT_SIZES.map((size) => (
+                                    <option key={size} value={size}>
+                                      {size}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  className="rounded px-1 py-0.5 text-[11px] text-text-tertiary opacity-0 transition-opacity hover:bg-danger/10 hover:text-danger group-hover/row:opacity-100 focus-visible:opacity-100"
+                                  disabled={pending}
+                                  onClick={() => void removeFeature(row.id)}
+                                >
+                                  ×
+                                </button>
+                              </>
+                            ) : (
+                              <span className="px-1 text-[11px] text-text-tertiary">
+                                {SCOPE_PRIO_LABELS[row.default_prio]}
+                                {row.default_tshirt
+                                  ? ` · ${row.default_tshirt}`
+                                  : ""}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </li>
@@ -697,19 +781,27 @@ export function ScopeCatalogEditorClient({
                 </ul>
 
                 <div className="border-t border-border-subtle px-2 py-1.5">
-                  <input
-                    className={`${ghostInput} text-[13px] text-text-secondary placeholder:text-text-tertiary`}
-                    placeholder="+ New issue"
-                    value={newFeatureName}
-                    disabled={pending}
-                    onChange={(e) => setNewFeatureName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void addFeature();
-                    }}
-                    onBlur={() => {
-                      if (newFeatureName.trim()) void addFeature();
-                    }}
-                  />
+                  {editingTranslation ? (
+                    <p className="px-1.5 py-1 text-[11px] text-text-tertiary">
+                      Switch to{" "}
+                      {TRANSLATION_LANG_LABELS[catalog.source_locale]} to add
+                      issues.
+                    </p>
+                  ) : (
+                    <input
+                      className={`${ghostInput} text-[13px] text-text-secondary placeholder:text-text-tertiary`}
+                      placeholder="+ New issue"
+                      value={newFeatureName}
+                      disabled={pending}
+                      onChange={(e) => setNewFeatureName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void addFeature();
+                      }}
+                      onBlur={() => {
+                        if (newFeatureName.trim()) void addFeature();
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}

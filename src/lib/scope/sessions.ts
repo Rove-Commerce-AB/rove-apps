@@ -147,7 +147,11 @@ export async function listScopeSessionDecisions(
             COALESCE(NULLIF(BTRIM(ft.coach_prompt), ''), f.coach_prompt) AS coach_prompt,
             f.sort_order AS feature_sort,
             (f.session_id IS NOT NULL) AS is_session_feature,
-            COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS component_name,
+            COALESCE(
+              NULLIF(BTRIM(sco.display_name), ''),
+              NULLIF(BTRIM(ct.name), ''),
+              c.name
+            ) AS component_name,
             c.sort_order AS component_sort,
             COALESCE(NULLIF(BTRIM(ft.name), ''), f.name) AS localized_name
      FROM scope_session_decisions d
@@ -158,6 +162,8 @@ export async function listScopeSessionDecisions(
        ON ft.feature_id = f.id AND ft.locale = s.locale
      LEFT JOIN scope_component_translations ct
        ON ct.component_id = c.id AND ct.locale = s.locale
+     LEFT JOIN scope_session_component_overrides sco
+       ON sco.component_id = c.id AND sco.session_id = s.id
      WHERE d.session_id = $1
      ORDER BY c.sort_order ASC, f.sort_order ASC,
               COALESCE(
@@ -334,6 +340,8 @@ export async function updateScopeDecision(input: {
 export type ScopeSessionComponent = {
   id: string;
   name: string;
+  /** Localized catalog/base name without session override. */
+  catalog_name: string;
   sort_order: number;
   is_session_component: boolean;
 };
@@ -344,13 +352,20 @@ export async function listScopeSessionComponents(
 ): Promise<ScopeSessionComponent[]> {
   const { rows } = await cloudSqlPool.query(
     `SELECT c.id,
-            COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS name,
+            COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS catalog_name,
+            COALESCE(
+              NULLIF(BTRIM(sco.display_name), ''),
+              NULLIF(BTRIM(ct.name), ''),
+              c.name
+            ) AS name,
             c.sort_order,
             (c.session_id IS NOT NULL) AS is_session_component
      FROM scope_components c
      JOIN scope_sessions s ON s.catalog_id = c.catalog_id
      LEFT JOIN scope_component_translations ct
        ON ct.component_id = c.id AND ct.locale = s.locale
+     LEFT JOIN scope_session_component_overrides sco
+       ON sco.component_id = c.id AND sco.session_id = s.id
      WHERE s.id = $1
        AND (c.session_id IS NULL OR c.session_id = $1)
        AND (
@@ -364,12 +379,17 @@ export async function listScopeSessionComponents(
          )
        )
      ORDER BY c.sort_order ASC,
-              COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) ASC`,
+              COALESCE(
+                NULLIF(BTRIM(sco.display_name), ''),
+                NULLIF(BTRIM(ct.name), ''),
+                c.name
+              ) ASC`,
     [sessionId]
   );
   return rows.map((row) => ({
     id: String(row.id),
     name: String(row.name),
+    catalog_name: String(row.catalog_name),
     sort_order: Number(row.sort_order ?? 0),
     is_session_component: Boolean(row.is_session_component),
   }));
@@ -418,18 +438,51 @@ export async function createScopeSessionComponent(input: {
 export async function renameScopeSessionComponent(input: {
   sessionId: string;
   componentId: string;
+  /**
+   * New display name. For catalog components, empty clears the session
+   * override (same pattern as issue display_name).
+   */
   name: string;
 }): Promise<void> {
   const name = input.name.trim();
-  if (!name) throw new Error("Component name is required");
-  const { rowCount } = await cloudSqlPool.query(
-    `UPDATE scope_components
-     SET name = $3
-     WHERE id = $1
-       AND session_id = $2`,
-    [input.componentId, input.sessionId, name]
+  const { rows } = await cloudSqlPool.query<{
+    session_id: string | null;
+    catalog_id: string;
+  }>(
+    `SELECT c.session_id, c.catalog_id
+     FROM scope_components c
+     JOIN scope_sessions s ON s.catalog_id = c.catalog_id
+     WHERE c.id = $1
+       AND s.id = $2
+       AND (c.session_id IS NULL OR c.session_id = $2)
+     LIMIT 1`,
+    [input.componentId, input.sessionId]
   );
-  if (!rowCount) throw new Error("Session component not found");
+  const row = rows[0];
+  if (!row) throw new Error("Component not found in session");
+
+  if (row.session_id) {
+    if (!name) throw new Error("Component name is required");
+    const { rowCount } = await cloudSqlPool.query(
+      `UPDATE scope_components
+       SET name = $3
+       WHERE id = $1
+         AND session_id = $2`,
+      [input.componentId, input.sessionId, name]
+    );
+    if (!rowCount) throw new Error("Session component not found");
+    return;
+  }
+
+  await cloudSqlPool.query(
+    `INSERT INTO scope_session_component_overrides (
+       session_id, component_id, display_name, updated_at
+     ) VALUES ($1, $2, $3, now())
+     ON CONFLICT (session_id, component_id) DO UPDATE
+     SET display_name = EXCLUDED.display_name,
+         updated_at = now()`,
+    [input.sessionId, input.componentId, name]
+  );
 }
 
 export async function deleteScopeSessionComponent(input: {
