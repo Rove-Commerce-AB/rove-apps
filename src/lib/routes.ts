@@ -52,6 +52,8 @@ export const ROUTES = {
   /** @deprecated Prefer radarSettingsVerticals; kept for redirects. */
   radarVerticals: "/radar/verticals",
   invoice: "/invoice",
+  scope: "/scope",
+  scopeCatalogs: "/scope/catalogs",
   work: "/work",
   workOverview: "/work/overview",
   workMine: "/work/mine",
@@ -67,6 +69,14 @@ export const ROUTES = {
   customers: "/settings/customers",
   notifications: "/notifications",
 } as const;
+
+export function scopeSessionHref(id: string): string {
+  return `${ROUTES.scope}/${id}`;
+}
+
+export function scopeCatalogHref(id: string): string {
+  return `${ROUTES.scopeCatalogs}/${id}`;
+}
 
 export function allocationHref(params: {
   year: number;

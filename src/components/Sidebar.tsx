@@ -25,6 +25,7 @@ import {
   MessageCircle,
   Sparkles,
   Star,
+  ListChecks,
   Radar,
   Receipt,
 } from "lucide-react";
@@ -589,6 +590,7 @@ export function Sidebar({
     insights: boolean;
     radar: boolean;
     invoice: boolean;
+    scope: boolean;
   }>({
     planner: false,
     timeReport: false,
@@ -598,6 +600,7 @@ export function Sidebar({
     insights: false,
     radar: false,
     invoice: false,
+    scope: false,
   });
 
   // Optimistic path so Overview/app highlight updates before RSC finishes.
@@ -611,6 +614,7 @@ export function Sidebar({
   const insightsActive = pathMatches(activePath, ROUTES.insights, "prefix");
   const radarActive = pathMatches(activePath, ROUTES.radar, "prefix");
   const invoiceActive = pathMatches(activePath, ROUTES.invoice, "prefix");
+  const scopeActive = pathMatches(activePath, ROUTES.scope, "prefix");
   const workSegment = activePath.startsWith(`${ROUTES.work}/`)
     ? activePath.slice(ROUTES.work.length + 1).split("/")[0] ?? null
     : null;
@@ -653,6 +657,7 @@ export function Sidebar({
       insights: insightsActive ? true : prev.insights,
       radar: radarActive ? true : prev.radar,
       invoice: invoiceActive ? true : prev.invoice,
+      scope: scopeActive ? true : prev.scope,
     }));
   }, [
     activePath,
@@ -664,6 +669,7 @@ export function Sidebar({
     insightsActive,
     radarActive,
     invoiceActive,
+    scopeActive,
   ]);
 
   // Warm Overview RSC payloads so app-name clicks feel instant.
@@ -687,6 +693,9 @@ export function Sidebar({
     }
     if (appKeys.includes("invoice") && !isCustomerUser) {
       hrefs.push(ROUTES.invoice);
+    }
+    if (appKeys.includes("scope") && !isCustomerUser) {
+      hrefs.push(ROUTES.scope);
     }
     for (const href of hrefs) {
       router.prefetch(href);
@@ -1136,6 +1145,42 @@ export function Sidebar({
               <NavLink
                 href={ROUTES.invoice}
                 label="Month"
+                pathname={activePath}
+                indent
+                activeMatch="prefix"
+                onNavigate={markPending}
+              />
+            </AppGroup>
+          )}
+          {appKeys.includes("scope") && !isCustomerUser && (
+            <AppGroup
+              label="Scope"
+              icon={ListChecks}
+              href={ROUTES.scope}
+              pathname={activePath}
+              open={openApps.scope}
+              onToggle={() =>
+                setOpenApps((prev) => ({
+                  ...prev,
+                  scope: !prev.scope,
+                }))
+              }
+              collapsed={collapsed}
+              collapsedHref={ROUTES.scope}
+              active={scopeActive}
+              onNavigate={markPending}
+              brand="scope"
+            >
+              <NavLink
+                href={ROUTES.scope}
+                label="Sessions"
+                pathname={activePath}
+                indent
+                onNavigate={markPending}
+              />
+              <NavLink
+                href={ROUTES.scopeCatalogs}
+                label="Catalogs"
                 pathname={activePath}
                 indent
                 activeMatch="prefix"

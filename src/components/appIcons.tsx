@@ -2,6 +2,7 @@ import {
   Briefcase,
   CalendarCheck,
   Clock,
+  ListChecks,
   MessageCircle,
   Radar,
   Receipt,
@@ -20,6 +21,7 @@ export const APP_ICONS: Record<AppKey, LucideIcon> = {
   insights: Sparkles,
   radar: Radar,
   invoice: Receipt,
+  scope: ListChecks,
 };
 
 /** Display name + icon + brand tile for access lists / create flows. */
@@ -61,5 +63,10 @@ export const APP_ACCESS_ITEMS: Record<
     name: "Rove Invoice",
     icon: APP_ICONS.invoice,
     tileClass: APP_BRAND_BY_KEY.invoice.tile,
+  },
+  scope: {
+    name: "Rove Scope",
+    icon: APP_ICONS.scope,
+    tileClass: APP_BRAND_BY_KEY.scope.tile,
   },
 };

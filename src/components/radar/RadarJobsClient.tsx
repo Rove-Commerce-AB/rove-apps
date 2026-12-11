@@ -9,11 +9,11 @@ import {
   setRadarJobScheduleAction,
   stopRadarJobAction,
 } from "@/app/(app)/radar/actions";
+import { Info } from "lucide-react";
 import {
   Badge,
   Button,
   ConfirmModal,
-  PageHeader,
   Panel,
   Switch,
 } from "@/components/ui";
@@ -26,6 +26,41 @@ import {
   type RadarOrphanCompany,
 } from "@/lib/radar/types";
 import { ROUTES } from "@/lib/routes";
+
+const PAGE_HELP =
+  "Start runs one batch now. With Schedule on, the nightly worker (03:00 Europe/Stockholm) runs import → Bolagsverket → domain enrichment → technology scan → HubSpot CRM sync, chunking each stage until the backlog is clear or the time budget is used. SCB directory sync stays on its weekend job.";
+
+const ORPHAN_HELP =
+  "Companies with no target group, prospect, list membership, domain, or Rove customer match. Manually added and HubSpot-imported companies are kept. Preview first — nothing is deleted automatically.";
+
+const HUBSPOT_REVIEW_HELP =
+  "Unmatched HubSpot companies are reviewed on a dedicated page — approve Directory suggestions or dismiss noise.";
+
+function jobHelp(config: RadarJobConfig): string {
+  switch (config.job_type) {
+    case "scb_directory_sync":
+      return "Refreshes the full company directory every Saturday at 02:00 when Schedule is on. This takes many hours, so it runs as its own weekend job—not in the nightly batch.";
+    case "hubspot_crm_sync":
+      return "Pulls Platforms and Partner from HubSpot onto matching Radar companies. HubSpot is master for these fields; Radar never writes them back. Matches on HubSpot id, domain, exact/normalized name, then unique Directory hit (imports when missing). Remaining rows with fuzzy suggestions go to HubSpot review.";
+    case "tech_scan":
+      return `Scans up to ${config.max_items_per_run} domains per batch. With Schedule on, the nightly worker loops batches until the backlog is clear or time runs out${
+        config.skip_unchanged ? " (skips sites that have not changed)" : ""
+      }.`;
+    case "company_import":
+      return `Imports companies that match active target groups (up to ${config.max_items_per_run} per batch). With Schedule on, the nightly worker loops while a batch fills completely.`;
+    case "bolagsverket_enrichment":
+      return `Fetches legal entity data and digital annual-report figures (revenue, profit) from Bolagsverket (up to ${config.max_items_per_run} companies per batch, ~60/min). With Schedule on, runs in the nightly pipeline after company import; loops until the backlog is clear or time runs out.`;
+    default:
+      return `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`;
+  }
+}
+
+const iconBtn = (active: boolean) =>
+  `shrink-0 rounded p-0.5 transition-colors ${
+    active
+      ? "text-text-link"
+      : "text-text-tertiary opacity-70 hover:bg-surface-subtle hover:text-text-link hover:opacity-100"
+  }`;
 
 type Props = {
   configs: RadarJobConfig[];
@@ -155,24 +190,24 @@ function JobProgress({ run }: { run: RadarJobRun }) {
   }
 
   return (
-    <div className="mt-2 rounded-md border border-border-subtle bg-bg-muted/40 px-3 py-2">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="mt-1.5 rounded-md bg-surface-subtle/80 px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
         <Badge variant={statusBadgeVariant(run.status)}>{run.status}</Badge>
         {step ? (
           <span className="font-medium text-text-primary">{step}</span>
         ) : null}
         <span className="text-text-secondary">{detail}</span>
+        {run.processed_count > 0 || run.error_count > 0 ? (
+          <span className="text-text-tertiary">
+            · {run.processed_count}
+            {batchTotal != null ? `/${batchTotal}` : ""}
+            {run.error_count > 0 ? ` · ${run.error_count} err` : ""}
+          </span>
+        ) : null}
       </div>
-      {run.processed_count > 0 || run.error_count > 0 ? (
-        <p className="mt-1 text-xs text-text-tertiary">
-          Processed {run.processed_count}
-          {batchTotal != null ? ` / ${batchTotal}` : ""}
-          {run.error_count > 0 ? ` · ${run.error_count} errors` : ""}
-        </p>
-      ) : null}
       {barPercent != null ? (
         <div
-          className="mt-2 h-1.5 overflow-hidden rounded-full bg-border-subtle"
+          className="mt-1.5 h-1 overflow-hidden rounded-full bg-border-subtle"
           aria-hidden
         >
           <div
@@ -184,7 +219,7 @@ function JobProgress({ run }: { run: RadarJobRun }) {
         </div>
       ) : isRunning ? (
         <div
-          className="mt-2 h-1.5 overflow-hidden rounded-full bg-border-subtle"
+          className="mt-1.5 h-1 overflow-hidden rounded-full bg-border-subtle"
           aria-hidden
         >
           <div className="h-full w-1/3 rounded-full bg-brand-signal/80 motion-safe:animate-pulse" />
@@ -215,6 +250,8 @@ export function RadarJobsClient({
   const [processingQueue, setProcessingQueue] = useState(false);
   const [confirmOrphans, setConfirmOrphans] = useState(false);
   const [deletingOrphans, setDeletingOrphans] = useState(false);
+  const [infoOpenId, setInfoOpenId] = useState<string | null>(null);
+  const [showOrphanSample, setShowOrphanSample] = useState(false);
   const [workerBusy, setWorkerBusy] = useState(false);
   const workerInFlight = useRef(false);
   const pollInFlight = useRef(false);
@@ -379,12 +416,76 @@ export function RadarJobsClient({
           ? "text-status-warning"
           : "text-text-secondary";
 
+  function backlogLine(config: RadarJobConfig): string | null {
+    switch (config.job_type) {
+      case "hubspot_crm_sync":
+        return hubspotUnmatchedCount === 0
+          ? "No pending review rows"
+          : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions`;
+      case "bolagsverket_enrichment":
+        return bolagsverketBacklog.eligibleNow === 0
+          ? "No backlog"
+          : `${bolagsverketBacklog.eligibleNow.toLocaleString("en-US")} ready · ${bolagsverketBacklog.neverFetched.toLocaleString("en-US")} never · ${bolagsverketBacklog.stale.toLocaleString("en-US")} stale · ${bolagsverketBacklog.financialsPending.toLocaleString("en-US")} financials`;
+      case "domain_enrichment":
+        if (domainEnrichmentBacklog.withoutDomain === 0) {
+          return "All companies have a domain";
+        }
+        return domainEnrichmentBacklog.eligibleNow ===
+          domainEnrichmentBacklog.withoutDomain
+          ? `${domainEnrichmentBacklog.withoutDomain.toLocaleString("en-US")} without domain`
+          : `${domainEnrichmentBacklog.withoutDomain.toLocaleString("en-US")} without domain · ${domainEnrichmentBacklog.eligibleNow.toLocaleString("en-US")} ready`;
+      case "tech_scan":
+        if (techScanBacklog.withDomainCompanies === 0) {
+          return "No domains yet";
+        }
+        return techScanBacklog.waitingDomains === 0
+          ? `${techScanBacklog.withDomainCompanies.toLocaleString("en-US")} with domain · all scanned`
+          : `${techScanBacklog.withDomainCompanies.toLocaleString("en-US")} with domain · ${techScanBacklog.waitingDomains.toLocaleString("en-US")} waiting`;
+      default:
+        return null;
+    }
+  }
+
+  function statusLabel(config: RadarJobConfig, active?: RadarJobRun): string {
+    if (active) {
+      if (active.status === "running") return "Running";
+      if (active.status === "queued") return "Queued";
+      return active.status;
+    }
+    if (config.paused) return "Paused";
+    return "Ready";
+  }
+
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Jobs"
-        description="Start runs one batch now. Schedule on: the nightly worker (03:00 Europe/Stockholm) runs import → Bolagsverket → domain enrichment → technology scan → HubSpot CRM sync in that order, chunking each stage until the backlog is clear or the time budget is used. SCB directory sync stays on its weekend job."
-      >
+    <div className="flex w-full max-w-3xl flex-col gap-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1">
+            <h1 className="text-heading-l font-semibold text-text-primary">
+              Jobs
+            </h1>
+            <button
+              type="button"
+              className={iconBtn(infoOpenId === "page")}
+              aria-label="About jobs"
+              aria-expanded={infoOpenId === "page"}
+              title="About jobs"
+              onClick={() =>
+                setInfoOpenId(infoOpenId === "page" ? null : "page")
+              }
+            >
+              <Info className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <p className="mt-1 text-[13px] text-text-tertiary">
+            Nightly pipeline · start a batch anytime
+          </p>
+          {infoOpenId === "page" ? (
+            <p className="mt-2 rounded-md bg-surface-subtle/80 px-2 py-1.5 text-[12px] leading-snug text-text-secondary">
+              {PAGE_HELP}
+            </p>
+          ) : null}
+        </div>
         <Button
           size="sm"
           variant="secondary"
@@ -399,205 +500,192 @@ export function RadarJobsClient({
             }
           }}
         >
-          {processingQueue || workerBusy ? "Processing…" : "Process queue now"}
+          {processingQueue || workerBusy ? "Processing…" : "Process queue"}
         </Button>
-      </PageHeader>
+      </div>
 
-      <div
-        className="min-h-5 text-sm"
-        role="status"
-        aria-live="polite"
-      >
+      <div className="min-h-4 text-[13px]" role="status" aria-live="polite">
         {message ? <p className={toneClass}>{message}</p> : null}
       </div>
 
       <Panel>
-        <div className="flex flex-col gap-3 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-heading-m text-text-primary">
-                Orphan cleanup
-              </h2>
-              <p className="mt-1 text-sm text-text-secondary">
-                Companies with no target group, prospect, list membership,
-                domain, or Rove customer match. Manually added and
-                HubSpot-imported companies are kept. Preview first — nothing is
-                deleted automatically.
-              </p>
-              <p className="mt-2 text-sm text-text-primary">
-                {orphanCount === 0
-                  ? "No orphans found."
-                  : `${orphanCount} orphan${orphanCount === 1 ? "" : "s"} found.`}
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="dangerSecondary"
-              disabled={orphanCount === 0 || deletingOrphans}
-              onClick={() => setConfirmOrphans(true)}
-            >
-              Delete orphans
-            </Button>
-          </div>
-          {orphanSample.length > 0 ? (
-            <ul className="max-h-40 overflow-y-auto rounded-md border border-border-subtle text-sm">
-              {orphanSample.map((company) => (
-                <li
-                  key={company.id}
-                  className="flex flex-wrap gap-x-3 gap-y-0.5 border-t border-border-subtle px-3 py-1.5 first:border-t-0"
-                >
-                  <span className="text-text-primary">{company.name}</span>
-                  <span className="text-text-tertiary">
-                    {formatOrganizationNumber(company.organization_number)}
+        <ul className="divide-y divide-border-subtle">
+          <li className="px-2 py-2">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-0.5">
+                  <span className="px-1.5 text-[13px] font-medium text-text-primary">
+                    Orphan cleanup
                   </span>
-                  {company.county ? (
-                    <span className="text-text-tertiary">{company.county}</span>
+                  <button
+                    type="button"
+                    className={iconBtn(infoOpenId === "orphans")}
+                    aria-label="About orphan cleanup"
+                    onClick={() =>
+                      setInfoOpenId(
+                        infoOpenId === "orphans" ? null : "orphans"
+                      )
+                    }
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {infoOpenId === "orphans" ? (
+                  <p className="mt-1 rounded-md bg-surface-subtle/80 px-2 py-1.5 text-[12px] text-text-secondary">
+                    {ORPHAN_HELP}
+                  </p>
+                ) : null}
+                <p className="mt-0.5 px-1.5 text-[12px] text-text-tertiary">
+                  {orphanCount === 0
+                    ? "No orphans"
+                    : `${orphanCount} orphan${orphanCount === 1 ? "" : "s"}`}
+                  {orphanSample.length > 0 ? (
+                    <>
+                      {" · "}
+                      <button
+                        type="button"
+                        className="text-text-link hover:underline"
+                        onClick={() => setShowOrphanSample((v) => !v)}
+                      >
+                        {showOrphanSample ? "Hide sample" : "Show sample"}
+                      </button>
+                    </>
                   ) : null}
-                </li>
-              ))}
-              {orphanCount > orphanSample.length ? (
-                <li className="border-t border-border-subtle px-3 py-1.5 text-text-tertiary">
-                  …and {orphanCount - orphanSample.length} more
-                </li>
-              ) : null}
-            </ul>
-          ) : null}
-        </div>
+                </p>
+                {showOrphanSample && orphanSample.length > 0 ? (
+                  <ul className="mt-1.5 max-h-36 overflow-y-auto rounded-md bg-surface-subtle/80 text-[12px]">
+                    {orphanSample.map((company) => (
+                      <li
+                        key={company.id}
+                        className="flex flex-wrap gap-x-2 border-t border-border-subtle px-2 py-1 first:border-t-0"
+                      >
+                        <span className="text-text-primary">{company.name}</span>
+                        <span className="text-text-tertiary">
+                          {formatOrganizationNumber(
+                            company.organization_number
+                          )}
+                        </span>
+                        {company.county ? (
+                          <span className="text-text-tertiary">
+                            {company.county}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                    {orphanCount > orphanSample.length ? (
+                      <li className="border-t border-border-subtle px-2 py-1 text-text-tertiary">
+                        …and {orphanCount - orphanSample.length} more
+                      </li>
+                    ) : null}
+                  </ul>
+                ) : null}
+              </div>
+              <Button
+                size="sm"
+                variant="dangerSecondary"
+                disabled={orphanCount === 0 || deletingOrphans}
+                onClick={() => setConfirmOrphans(true)}
+              >
+                Delete
+              </Button>
+            </div>
+          </li>
+
+          <li className="px-2 py-2">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-0.5">
+                  <span className="px-1.5 text-[13px] font-medium text-text-primary">
+                    HubSpot review
+                  </span>
+                  <button
+                    type="button"
+                    className={iconBtn(infoOpenId === "hubspot-review")}
+                    aria-label="About HubSpot review"
+                    onClick={() =>
+                      setInfoOpenId(
+                        infoOpenId === "hubspot-review"
+                          ? null
+                          : "hubspot-review"
+                      )
+                    }
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {infoOpenId === "hubspot-review" ? (
+                  <p className="mt-1 rounded-md bg-surface-subtle/80 px-2 py-1.5 text-[12px] text-text-secondary">
+                    {HUBSPOT_REVIEW_HELP}
+                  </p>
+                ) : null}
+                <p className="mt-0.5 px-1.5 text-[12px] text-text-tertiary">
+                  {hubspotUnmatchedCount === 0
+                    ? "No pending rows"
+                    : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions`}
+                </p>
+              </div>
+              <Button size="sm" variant="secondary" asChild>
+                <Link href={ROUTES.radarHubspotReview}>Open</Link>
+              </Button>
+            </div>
+          </li>
+        </ul>
       </Panel>
 
       <Panel>
-        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-heading-m text-text-primary">
-              HubSpot review
-            </h2>
-            <p className="mt-1 text-sm text-text-secondary">
-              Unmatched HubSpot companies are reviewed on a dedicated page —
-              approve Directory suggestions or dismiss noise.
-            </p>
-            <p className="mt-2 text-sm text-text-primary">
-              {hubspotUnmatchedCount === 0
-                ? "No pending HubSpot rows."
-                : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions.`}
-            </p>
-          </div>
-          <Button size="sm" variant="secondary" asChild>
-            <Link href={ROUTES.radarHubspotReview}>Open HubSpot review</Link>
-          </Button>
-        </div>
-      </Panel>
+        <ul className="divide-y divide-border-subtle">
+          {configs.map((config) => {
+            const active = activeByType.get(config.job_type);
+            const isStarting = startingJob === config.job_type;
+            const isStopping = stoppingJob === config.job_type;
+            const thisBusy = Boolean(active) || isStarting;
+            const infoId = `job-${config.job_type}`;
+            const infoOpen = infoOpenId === infoId;
+            const backlog = backlogLine(config);
 
-      <div className="grid gap-4">
-        {configs.map((config) => {
-          const active = activeByType.get(config.job_type);
-          const isStarting = startingJob === config.job_type;
-          const isStopping = stoppingJob === config.job_type;
-          const thisBusy = Boolean(active) || isStarting;
-
-          return (
-            <Panel key={config.job_type}>
-              <div className="flex flex-col p-4">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-heading-m text-text-primary">
+            return (
+              <li key={config.job_type} className="px-2 py-2">
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                      <span className="px-1.5 text-[13px] font-medium text-text-primary">
                         {RADAR_JOB_LABELS[config.job_type]}
-                      </h2>
-                      <Badge
-                        variant={
-                          active
-                            ? statusBadgeVariant(active.status)
-                            : config.paused
-                              ? "warning"
-                              : "success"
+                      </span>
+                      <button
+                        type="button"
+                        className={iconBtn(infoOpen)}
+                        aria-label={`About ${RADAR_JOB_LABELS[config.job_type]}`}
+                        aria-expanded={infoOpen}
+                        onClick={() =>
+                          setInfoOpenId(infoOpen ? null : infoId)
                         }
                       >
-                        {active
-                          ? active.status === "running"
-                            ? "Running"
-                            : active.status === "queued"
-                              ? "Queued"
-                              : active.status
-                          : config.paused
-                            ? "Paused"
-                            : "Ready"}
-                      </Badge>
-                      <Badge
-                        variant={config.schedule_enabled ? "active" : "muted"}
-                      >
-                        Schedule {config.schedule_enabled ? "on" : "off"}
-                      </Badge>
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="text-[11px] text-text-tertiary">
+                        {statusLabel(config, active)}
+                        {config.schedule_enabled ? " · scheduled" : ""}
+                      </span>
                     </div>
-                    <p className="text-sm text-text-secondary">
-                      {config.job_type === "scb_directory_sync"
-                        ? "Refreshes the full company directory every Saturday at 02:00 when Schedule is on. This takes many hours, so it runs as its own weekend job—not in the nightly batch."
-                        : config.job_type === "hubspot_crm_sync"
-                          ? "Pulls Platforms and Partner from HubSpot onto matching Radar companies. HubSpot is master for these fields; Radar never writes them back. Matches on HubSpot id, domain, exact/normalized name, then unique Directory hit (imports when missing). Remaining rows with fuzzy suggestions go to HubSpot review."
-                          : config.job_type === "tech_scan"
-                            ? `Scans up to ${config.max_items_per_run} domains per batch. With Schedule on, the nightly worker loops batches until the backlog is clear or time runs out${
-                                config.skip_unchanged
-                                  ? " (skips sites that have not changed)"
-                                  : ""
-                              }.`
-                            : config.job_type === "company_import"
-                              ? `Imports companies that match active target groups (up to ${config.max_items_per_run} per batch). With Schedule on, the nightly worker loops while a batch fills completely.`
-                              : config.job_type === "bolagsverket_enrichment"
-                                ? `Fetches legal entity data and digital annual-report figures (revenue, profit) from Bolagsverket (up to ${config.max_items_per_run} companies per batch, ~60/min). With Schedule on, runs in the nightly pipeline after company import; loops until the backlog is clear or time runs out.`
-                                : `Processes up to ${config.max_items_per_run} items per batch. With Schedule on, the nightly worker loops until the backlog is clear or time runs out.`}
-                    </p>
-                    {config.job_type === "hubspot_crm_sync" ? (
-                      <p className="text-sm text-text-primary">
-                        {hubspotUnmatchedCount === 0
-                          ? "Latest sync has no pending review rows."
-                          : `${hubspotUnmatchedCount.toLocaleString("en-US")} pending · ${hubspotReviewCount.toLocaleString("en-US")} with suggestions.`}
+                    {infoOpen ? (
+                      <p className="mt-1 rounded-md bg-surface-subtle/80 px-2 py-1.5 text-[12px] leading-snug text-text-secondary">
+                        {jobHelp(config)}
                       </p>
                     ) : null}
-                    {config.job_type === "bolagsverket_enrichment" ? (
-                      <p className="text-sm text-text-primary">
-                        {bolagsverketBacklog.eligibleNow === 0
-                          ? "No companies waiting for Bolagsverket enrichment."
-                          : `${bolagsverketBacklog.eligibleNow.toLocaleString("en-US")} ready now · ${bolagsverketBacklog.neverFetched.toLocaleString("en-US")} never fetched · ${bolagsverketBacklog.stale.toLocaleString("en-US")} stale org · ${bolagsverketBacklog.financialsPending.toLocaleString("en-US")} need financials.`}
+                    {backlog ? (
+                      <p className="mt-0.5 px-1.5 text-[12px] text-text-tertiary">
+                        {backlog}
                       </p>
                     ) : null}
-                    {config.job_type === "domain_enrichment" ? (
-                      <p className="text-sm text-text-primary">
-                        {domainEnrichmentBacklog.withoutDomain === 0
-                          ? "All companies have a domain."
-                          : domainEnrichmentBacklog.eligibleNow ===
-                              domainEnrichmentBacklog.withoutDomain
-                            ? `${domainEnrichmentBacklog.withoutDomain.toLocaleString("en-US")} ${
-                                domainEnrichmentBacklog.withoutDomain === 1
-                                  ? "company has"
-                                  : "companies have"
-                              } no domain.`
-                            : `${domainEnrichmentBacklog.withoutDomain.toLocaleString("en-US")} ${
-                                domainEnrichmentBacklog.withoutDomain === 1
-                                  ? "company has"
-                                  : "companies have"
-                              } no domain · ${domainEnrichmentBacklog.eligibleNow.toLocaleString("en-US")} ready to enrich now.`}
-                      </p>
-                    ) : null}
-                    {config.job_type === "tech_scan" ? (
-                      <p className="text-sm text-text-primary">
-                        {techScanBacklog.withDomainCompanies === 0
-                          ? "No companies have a domain yet."
-                          : techScanBacklog.waitingDomains === 0
-                            ? `${techScanBacklog.withDomainCompanies.toLocaleString("en-US")} ${
-                                techScanBacklog.withDomainCompanies === 1
-                                  ? "company has"
-                                  : "companies have"
-                              } a domain · all scanned.`
-                            : `${techScanBacklog.withDomainCompanies.toLocaleString("en-US")} ${
-                                techScanBacklog.withDomainCompanies === 1
-                                  ? "company has"
-                                  : "companies have"
-                              } a domain · ${techScanBacklog.waitingDomains.toLocaleString("en-US")} still waiting to scan.`}
-                      </p>
-                    ) : null}
+                    {active ? <JobProgress run={active} /> : null}
                   </div>
-                  <div className="flex flex-shrink-0 flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 text-sm text-text-secondary">
+                  <div className="flex shrink-0 flex-wrap items-center gap-0.5 pt-0.5">
+                    <label
+                      className="mr-1 flex items-center gap-1.5 text-[11px] text-text-tertiary"
+                      title="Nightly schedule"
+                    >
                       <Switch
+                        className="scale-90"
                         checked={config.schedule_enabled}
                         disabled={thisBusy}
                         onCheckedChange={async (checked) => {
@@ -609,123 +697,90 @@ export function RadarJobsClient({
                           router.refresh();
                         }}
                       />
-                      Schedule
                     </label>
-                    <Button
-                      size="sm"
-                      className="min-w-[6.5rem]"
+                    <button
+                      type="button"
+                      className="rounded-md px-1.5 py-0.5 text-[12px] text-text-link hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={thisBusy}
                       onClick={() => startJob(config.job_type)}
                     >
                       {isStarting
-                        ? "Starting…"
+                        ? "…"
                         : active
                           ? active.status === "running"
-                            ? "Running…"
-                            : "Queued…"
+                            ? "Running"
+                            : "Queued"
                           : "Start"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="min-w-[5.5rem]"
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-md px-1.5 py-0.5 text-[12px] text-text-tertiary hover:bg-surface-subtle hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={isStopping}
                       onClick={() => stopJob(config.job_type)}
                     >
-                      {isStopping ? "Stopping…" : "Stop"}
-                    </Button>
+                      {isStopping ? "…" : "Stop"}
+                    </button>
                   </div>
                 </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
 
-                <div
-                  className={`grid transition-[grid-template-rows] duration-300 ease-out ${
-                    active ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-                  }`}
-                >
-                  <div className="min-h-0 overflow-hidden">
-                    {active ? (
-                      <div className="pt-3">
-                        <JobProgress run={active} />
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            </Panel>
-          );
-        })}
-      </div>
-
-      <Panel>
-        <div className="overflow-x-auto p-0">
-          <div className="border-b border-border-subtle px-4 py-3 text-heading-m text-text-primary">
-            Run history
-          </div>
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-table-header text-text-secondary">
-              <tr>
-                <th className="px-4 py-2 font-medium">Job</th>
-                <th className="px-4 py-2 font-medium">Status</th>
-                <th className="px-4 py-2 font-medium">Trigger</th>
-                <th className="px-4 py-2 font-medium">Processed</th>
-                <th className="px-4 py-2 font-medium">Duration</th>
-                <th className="px-4 py-2 font-medium">Message</th>
-                <th className="px-4 py-2 font-medium">Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runs.map((run) => (
-                <tr
-                  key={run.id}
-                  className={
-                    run.status === "running" || run.status === "queued"
-                      ? "border-t border-border-subtle bg-status-success-subtle/50"
-                      : "border-t border-border-subtle"
-                  }
-                >
-                  <td className="px-4 py-3 text-text-primary">
-                    {RADAR_JOB_LABELS[run.job_type]}
-                  </td>
-                  <td className="px-4 py-3">
+      <div className="flex flex-col gap-1">
+        <h2 className="px-1.5 text-[13px] font-semibold text-text-primary">
+          Run history
+        </h2>
+        {runs.length === 0 ? (
+          <p className="px-1.5 py-4 text-[13px] text-text-tertiary">
+            No runs yet.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {runs.map((run) => (
+              <li
+                key={run.id}
+                className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1.5 py-2 ${
+                  run.status === "running" || run.status === "queued"
+                    ? "bg-status-success-subtle/40"
+                    : ""
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
+                    <span className="font-medium text-text-primary">
+                      {RADAR_JOB_LABELS[run.job_type]}
+                    </span>
                     <Badge variant={statusBadgeVariant(run.status)}>
                       {run.status}
                     </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-text-secondary">
-                    {run.trigger}
-                  </td>
-                  <td className="px-4 py-3 text-text-secondary">
-                    {run.processed_count}
-                    {run.error_count > 0 ? ` / ${run.error_count} err` : ""}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-text-secondary">
-                    {formatRunDuration(run)}
-                  </td>
-                  <td className="px-4 py-3 text-text-secondary">
-                    {run.message ?? "—"}
-                    {run.error_detail ? (
-                      <div className="text-danger">{run.error_detail}</div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 text-text-tertiary">
-                    {formatRunCreatedAt(run.created_at)}
-                  </td>
-                </tr>
-              ))}
-              {runs.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-6 text-text-secondary"
-                  >
-                    No runs yet.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+                    <span className="text-[11px] text-text-tertiary">
+                      {run.trigger} · {run.processed_count}
+                      {run.error_count > 0
+                        ? ` / ${run.error_count} err`
+                        : ""}{" "}
+                      · {formatRunDuration(run)}
+                    </span>
+                  </div>
+                  {run.message || run.error_detail ? (
+                    <p className="mt-0.5 truncate text-[12px] text-text-tertiary">
+                      {run.error_detail ? (
+                        <span className="text-danger">{run.error_detail}</span>
+                      ) : (
+                        run.message
+                      )}
+                    </p>
+                  ) : null}
+                </div>
+                <time className="shrink-0 text-[11px] tabular-nums text-text-tertiary">
+                  {formatRunCreatedAt(run.created_at)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <ConfirmModal
         isOpen={confirmOrphans}

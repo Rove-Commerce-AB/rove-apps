@@ -271,6 +271,28 @@ export function breadcrumbsForPathname(
     return [root, { label: "Rove Support" }];
   }
 
+  if (pathname.startsWith(ROUTES.scope)) {
+    const scope: Breadcrumb = {
+      label: "Scope",
+      href: ROUTES.scope,
+    };
+    if (pathname.startsWith(ROUTES.scopeCatalogs)) {
+      if (pathname.length > ROUTES.scopeCatalogs.length) {
+        return [
+          root,
+          scope,
+          { label: "Catalogs", href: ROUTES.scopeCatalogs },
+          { label: "Edit" },
+        ];
+      }
+      return [root, scope, { label: "Catalogs" }];
+    }
+    if (pathname !== ROUTES.scope) {
+      return [root, scope, { label: "Workshop" }];
+    }
+    return [root, scope, { label: "Sessions" }];
+  }
+
   if (pathname.startsWith(ROUTES.work)) {
     const work: Breadcrumb = {
       label: "Rove Work",

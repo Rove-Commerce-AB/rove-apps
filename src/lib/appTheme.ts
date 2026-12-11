@@ -9,7 +9,8 @@ export type AppThemeKey =
   | "support"
   | "insights"
   | "radar"
-  | "invoice";
+  | "invoice"
+  | "scope";
 
 export type AppBrandClasses = {
   /** Colored icon (sidebar, inline glyphs). */
@@ -66,6 +67,12 @@ export const APP_BRAND_BY_KEY: Record<AppKey, AppBrandClasses> = {
     tile: "bg-app-invoice-subtle text-app-invoice",
     dot: "bg-app-invoice",
   },
+  scope: {
+    icon: "text-app-scope",
+    active: "bg-app-scope-subtle",
+    tile: "bg-app-scope-subtle text-app-scope",
+    dot: "bg-app-scope",
+  },
 };
 
 /** Same brand classes keyed by `data-app` / path theme. */
@@ -77,6 +84,7 @@ export const APP_BRAND_BY_THEME: Record<AppThemeKey, AppBrandClasses> = {
   insights: APP_BRAND_BY_KEY.insights,
   radar: APP_BRAND_BY_KEY.radar,
   invoice: APP_BRAND_BY_KEY.invoice,
+  scope: APP_BRAND_BY_KEY.scope,
 };
 
 export function appKeyToTheme(key: AppKey): AppThemeKey {
@@ -96,6 +104,7 @@ export function appThemeFromPathname(pathname: string): AppThemeKey | null {
   if (pathname.startsWith(ROUTES.insights)) return "insights";
   if (pathname.startsWith(ROUTES.radar)) return "radar";
   if (pathname.startsWith(ROUTES.invoice)) return "invoice";
+  if (pathname.startsWith(ROUTES.scope)) return "scope";
   return null;
 }
 
