@@ -7,27 +7,33 @@ import { EmptyState } from "./EmptyState";
 
 const tableBorder = "border-border-subtle";
 
-/** Compact density: tight rows for operational grids (Notion-like lists). */
+/** Compact density: Notion-like lists with enough vertical air for xs/sm leads. */
 const compact = {
-  header: "px-2 py-1.5 text-[11px] font-medium uppercase tracking-wide text-text-tertiary",
+  // Opaque surface-page on th so sticky headers fully mask scrolled rows.
+  header:
+    "bg-surface-page px-2 py-2 text-[11px] font-medium uppercase tracking-wide text-text-tertiary",
   // max-w-0 + overflow-hidden: truncate fills the col width under table-fixed.
-  cell: `max-w-0 overflow-hidden px-2 py-1 text-[13px] text-text-primary border-b ${tableBorder}`,
-  cellPrimary: `max-w-0 overflow-hidden px-2 py-1 text-[13px] font-medium text-text-primary border-b ${tableBorder}`,
-  cellSecondary: `max-w-0 overflow-hidden px-2 py-1 text-[13px] text-text-secondary border-b ${tableBorder}`,
+  // py-1.5: matches sm-favicon row rhythm even when the lead mark is xs.
+  cell: `max-w-0 overflow-hidden px-2 py-1.5 text-[13px] text-text-primary border-b ${tableBorder}`,
+  cellPrimary: `max-w-0 overflow-hidden px-2 py-1.5 text-[13px] font-medium text-text-primary border-b ${tableBorder}`,
+  cellSecondary: `max-w-0 overflow-hidden px-2 py-1.5 text-[13px] text-text-secondary border-b ${tableBorder}`,
   row: "last:[&>td]:border-b-0 hover:bg-bg-muted/40",
   headerRow: `border-b ${tableBorder}`,
-  emptyCell: "px-2 py-2 text-center text-[13px] text-text-primary opacity-60",
+  emptyCell: "px-2 py-2.5 text-center text-[13px] text-text-primary opacity-60",
+  stickyBg: "bg-surface-page",
 } as const;
 
 /** Comfortable density: default for overview lists (Figma). */
 const comfortable = {
-  header: "h-10 px-3 align-middle text-heading-xs text-text-primary first:rounded-tl-lg last:rounded-tr-lg",
+  header:
+    "h-10 bg-table-header px-3 align-middle text-heading-xs text-text-primary first:rounded-tl-lg last:rounded-tr-lg",
   cell: "px-3 py-2 text-body-l text-text-primary border-b border-border-default",
   cellPrimary: "px-3 py-2 text-label-l text-text-primary border-b border-border-default",
   cellSecondary: "px-3 py-2 text-body-l text-text-secondary border-b border-border-default",
   row: "last:[&>td]:border-b-0",
   headerRow: "bg-table-header",
   emptyCell: "px-3 py-4 text-center text-body-l text-text-secondary",
+  stickyBg: "bg-table-header",
 } as const;
 
 export type Density = "compact" | "comfortable";
@@ -103,10 +109,13 @@ function HeaderLabel({
   column,
   sort,
   className,
+  sticky,
 }: {
   column: DataTableColumn<unknown>;
   sort?: DataTableSort;
   className: string;
+  /** Sticky must be on `th` (not `thead`) or tbody rows paint through while scrolling. */
+  sticky?: boolean;
 }) {
   const align =
     column.align === "right"
@@ -114,16 +123,27 @@ function HeaderLabel({
       : column.align === "center"
         ? "text-center"
         : "text-left";
+  // z-20 so stuck th stack above tbody; opaque bg comes from density header class.
+  const stickyClass = sticky
+    ? "sticky top-0 z-20 shadow-[0_1px_0_var(--color-border-subtle)]"
+    : "";
 
   if (!column.sortable || !sort) {
-    return <th className={`${className} ${align}`}>{column.header}</th>;
+    return (
+      <th className={`${className} ${align} ${stickyClass}`.trim()}>
+        {column.header}
+      </th>
+    );
   }
 
   const isSorted = sort.columnId === column.id;
   const ariaSort = isSorted ? (sort.direction === "asc" ? "ascending" : "descending") : "none";
 
   return (
-    <th className={`${className} ${align}`} aria-sort={ariaSort}>
+    <th
+      className={`${className} ${align} ${stickyClass}`.trim()}
+      aria-sort={ariaSort}
+    >
       <button
         type="button"
         onClick={() => sort.onSort(column.id)}
@@ -185,9 +205,16 @@ export function DataTable<T>({
     >
       <div
         className={
-          density === "comfortable"
-            ? "overflow-x-auto overflow-y-clip rounded-t-lg"
-            : "overflow-x-auto overflow-y-clip"
+          // When sticky: avoid overflow-y-clip — it becomes a sticky containing
+          // block and lets tbody rows paint above the stuck header.
+          // Without sticky: clip y so overflow-x-auto does not create a y-scroller.
+          stickyHeader
+            ? density === "comfortable"
+              ? "rounded-t-lg"
+              : undefined
+            : density === "comfortable"
+              ? "overflow-x-auto overflow-y-clip rounded-t-lg"
+              : "overflow-x-auto overflow-y-clip"
         }
       >
       <table className={`w-full min-w-[200px] border-separate border-spacing-0 text-sm ${className}`.trim()}>
@@ -198,9 +225,8 @@ export function DataTable<T>({
         </colgroup>
         <thead
           className={[
-            "bg-table-header",
+            styles.stickyBg,
             density === "comfortable" ? "rounded-t-lg" : "",
-            stickyHeader ? "sticky top-0 z-10" : "",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -212,6 +238,7 @@ export function DataTable<T>({
                 column={col as DataTableColumn<unknown>}
                 sort={sort}
                 className={styles.header}
+                sticky={stickyHeader}
               />
             ))}
           </tr>

@@ -224,7 +224,7 @@ export function CustomersPageClient({
       id: "name",
       header: "Name",
       sortable: true,
-      width: "20rem",
+      width: "16rem",
       cell: (customer) => (
         <span className="flex min-w-0 items-center gap-2">
           <CustomerFavicon
@@ -232,7 +232,7 @@ export function CustomersPageClient({
             url={customer.url}
             color={customer.color}
           />
-          <span className="truncate">{customer.name}</span>
+          <span className="min-w-0 truncate">{customer.name}</span>
         </span>
       ),
     },
@@ -246,10 +246,10 @@ export function CustomersPageClient({
     },
     {
       id: "subscriptionId",
-      header: "Subscription ID",
+      header: "Subscription",
       sortable: true,
       secondary: true,
-      width: "9rem",
+      width: "8rem",
       cell: (customer) =>
         customer.subscriptionId ? (
           <span className="tabular-nums">{customer.subscriptionId}</span>
@@ -257,18 +257,18 @@ export function CustomersPageClient({
     },
     {
       id: "litiumVersion",
-      header: "Litium version",
+      header: "Litium",
       sortable: true,
       secondary: true,
-      width: "9rem",
+      width: "7rem",
       cell: (customer) => customer.litiumVersion || null,
     },
     {
       id: "activeProjects",
-      header: "Active projects",
+      header: "Projects",
       sortable: true,
       align: "right",
-      width: "9rem",
+      width: "5.5rem",
       cell: (customer) => (
         <span className="tabular-nums">{customer.activeProjectCount}</span>
       ),
@@ -278,15 +278,15 @@ export function CustomersPageClient({
       header: "Support",
       sortable: true,
       align: "center",
-      width: "5.5rem",
+      width: "5rem",
       cell: (customer) =>
         customer.hasActiveSupportContract ? (
           <span
-            className="inline-flex text-text-secondary"
+            className="inline-flex text-text-tertiary"
             title="Active support contract"
             aria-label="Active support contract"
           >
-            <MessageCircle className="h-4 w-4" aria-hidden />
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
           </span>
         ) : null,
     },
@@ -340,23 +340,25 @@ export function CustomersPageClient({
         onSuccess={() => router.refresh()}
       />
 
-      <div className="flex flex-col gap-8">
-        <PageHeader
-          title="Customers"
-          description="Manage customer organizations, projects and assignments."
-        >
-          <Button
-            type="button"
-            variant="primary"
-            onClick={() => setAddModalOpen(true)}
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden">
+        <div className="shrink-0">
+          <PageHeader
+            title="Customers"
+            description="Manage customer organizations, projects and assignments."
           >
-            <Plus className="h-4 w-4" aria-hidden />
-            Add customer
-          </Button>
-        </PageHeader>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => setAddModalOpen(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden />
+              Add customer
+            </Button>
+          </PageHeader>
+        </div>
 
         {error ? (
-          <p className="text-sm text-danger" role="alert">
+          <p className="shrink-0 text-body-m text-danger" role="alert">
             Error: {error}
           </p>
         ) : null}
@@ -371,8 +373,9 @@ export function CustomersPageClient({
         ) : null}
 
         {!error && customers.length > 0 ? (
-          <div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <ListTableToolbar
+              className="shrink-0"
               leading={
                 <ListSearchInput
                   placeholder="Search customers…"
@@ -399,46 +402,49 @@ export function CustomersPageClient({
             />
 
             {matchingCustomers.length === 0 ? (
-              <p className="px-1 py-6 text-sm text-text-secondary">
+              <p className="px-1 py-6 text-body-m text-text-secondary">
                 No customers match this filter.
               </p>
             ) : (
-              <DataTable
-                className="table-fixed"
-                columns={columns}
-                rows={tableRows}
-                getRowId={(customer) => customer.id}
-                onRowClick={(customer) => openCustomer(customer.id)}
-                selectedRowId={routeId ?? undefined}
-                getRowClassName={(customer) =>
-                  customer.isActive ? undefined : "opacity-70"
-                }
-                sort={{
-                  columnId: sortKey,
-                  direction: sortDirection,
-                  onSort: handleSort,
-                }}
-                footer={
-                  inactiveCustomers.length > 0 ? (
-                    <div className="border-t border-border-default px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowInactive((show) => !show)}
-                        className="w-full rounded-md py-2 text-center text-sm font-medium text-text-primary opacity-70 transition-colors hover:bg-interactive-secondary hover:opacity-100"
-                        aria-label={
-                          showInactive
-                            ? "Hide inactive customers"
-                            : "Show inactive customers"
-                        }
-                      >
-                        {showInactive
-                          ? "Hide inactive"
-                          : `Show inactive (${inactiveCustomers.length})`}
-                      </button>
-                    </div>
-                  ) : undefined
-                }
-              />
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <DataTable
+                    className="table-fixed"
+                    density="compact"
+                    columns={columns}
+                    rows={tableRows}
+                    getRowId={(customer) => customer.id}
+                    onRowClick={(customer) => openCustomer(customer.id)}
+                    selectedRowId={routeId ?? undefined}
+                    getRowClassName={(customer) =>
+                      customer.isActive ? undefined : "opacity-70"
+                    }
+                    sort={{
+                      columnId: sortKey,
+                      direction: sortDirection,
+                      onSort: handleSort,
+                    }}
+                  />
+                </div>
+                {inactiveCustomers.length > 0 ? (
+                  <div className="shrink-0 border-t border-border-subtle px-1 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowInactive((show) => !show)}
+                      className="w-full rounded-md px-2 py-1.5 text-center text-[13px] text-text-tertiary transition-colors hover:bg-bg-muted/40 hover:text-text-secondary"
+                      aria-label={
+                        showInactive
+                          ? "Hide inactive customers"
+                          : "Show inactive customers"
+                      }
+                    >
+                      {showInactive
+                        ? "Hide inactive"
+                        : `Show inactive (${inactiveCustomers.length})`}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             )}
           </div>
         ) : null}

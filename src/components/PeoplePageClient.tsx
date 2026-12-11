@@ -8,6 +8,7 @@ import {
   IdCard,
   FileDown,
   Plus,
+  Shield,
   UserRound,
 } from "lucide-react";
 import { AddConsultantModal } from "@/components/AddConsultantModal";
@@ -198,17 +199,22 @@ function PersonTypeCell({ person }: { person: PersonListItem }) {
 function PersonAppIcons({ appKeys }: { appKeys: AppKey[] }) {
   if (appKeys.length === 0) return null;
 
+  const keys = APP_KEYS.filter((key) => appKeys.includes(key));
+  const title = keys.map((key) => APP_LABELS[key]).join(", ");
+
   return (
-    <span className="flex max-w-full min-w-0 flex-wrap items-center gap-1">
-      {APP_KEYS.filter((key) => appKeys.includes(key)).map((key) => {
+    <span
+      className="flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden"
+      title={title}
+    >
+      {keys.map((key) => {
         const Icon = APP_ICONS[key];
         return (
           <span
             key={key}
-            title={APP_LABELS[key]}
             className={`inline-flex shrink-0 ${APP_BRAND_BY_KEY[key].icon}`}
           >
-            <Icon className="h-4 w-4" aria-hidden />
+            <Icon className="h-3.5 w-3.5" aria-hidden />
             <span className="sr-only">{APP_LABELS[key]}</span>
           </span>
         );
@@ -1417,15 +1423,24 @@ export function PeoplePageClient({
       id: "name",
       header: "Name",
       sortable: true,
-      width: "20rem",
+      width: "16rem",
       cell: (person) => (
         <span className="flex min-w-0 items-center gap-2">
           <InitialsAvatar
             name={person.name}
             initials={initials(person.name)}
-            size="sm"
+            size="xs"
           />
-          <span className="truncate">{person.name}</span>
+          <span className="min-w-0 truncate">{person.name}</span>
+          {person.userRole === "admin" ? (
+            <span
+              className="inline-flex shrink-0 text-text-tertiary"
+              title="Admin"
+            >
+              <Shield className="h-3.5 w-3.5" aria-hidden />
+              <span className="sr-only">Admin</span>
+            </span>
+          ) : null}
         </span>
       ),
     },
@@ -1449,14 +1464,14 @@ export function PeoplePageClient({
       header: "Apps",
       sortable: true,
       secondary: true,
-      width: "8.5rem",
+      width: "11rem",
       cell: (person) => <PersonAppIcons appKeys={person.appKeys} />,
     },
     {
       id: "capacity",
       header: "Capacity",
       sortable: true,
-      width: "12rem",
+      width: "10rem",
       cell: (person) =>
         person.consultant ? (
           <CapacityBar value={person.consultant.workPercentage} />
@@ -1466,7 +1481,7 @@ export function PeoplePageClient({
       id: "overhead",
       header: "Overhead",
       sortable: true,
-      width: "12rem",
+      width: "10rem",
       cell: (person) =>
         person.consultant ? (
           <CapacityBar value={person.consultant.overheadPercentage} />
@@ -1514,7 +1529,8 @@ export function PeoplePageClient({
 
   return (
     <>
-      <div className="flex flex-col gap-8">
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden">
+        <div className="shrink-0">
         <PageHeader
           title="People"
           description="Manage user accounts, app access and consultant profiles."
@@ -1534,9 +1550,10 @@ export function PeoplePageClient({
             </Button>
           </div>
         </PageHeader>
+        </div>
 
         {error ? (
-          <p className="text-body-m text-danger" role="alert">
+          <p className="shrink-0 text-body-m text-danger" role="alert">
             Error: {error}
           </p>
         ) : null}
@@ -1551,8 +1568,9 @@ export function PeoplePageClient({
         ) : null}
 
         {!error && people.length > 0 ? (
-          <div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <ListTableToolbar
+              className="shrink-0"
               leading={
                 <ListSearchInput
                   placeholder="Search people…"
@@ -1586,21 +1604,24 @@ export function PeoplePageClient({
               }
             />
             {visible.length ? (
-              <DataTable
-                className="table-fixed"
-                columns={columns}
-                rows={visible}
-                getRowId={(person) => person.key}
-                onRowClick={(person) =>
-                  router.push(personHref(person.key), { scroll: false })
-                }
-                selectedRowId={routeKey ?? undefined}
-                sort={{
-                  columnId: sortKey,
-                  direction: sortDirection,
-                  onSort: handleSort,
-                }}
-              />
+              <div className="min-h-0 flex-1 overflow-auto">
+                <DataTable
+                  className="table-fixed"
+                  density="compact"
+                  columns={columns}
+                  rows={visible}
+                  getRowId={(person) => person.key}
+                  onRowClick={(person) =>
+                    router.push(personHref(person.key), { scroll: false })
+                  }
+                  selectedRowId={routeKey ?? undefined}
+                  sort={{
+                    columnId: sortKey,
+                    direction: sortDirection,
+                    onSort: handleSort,
+                  }}
+                />
+              </div>
             ) : (
               <p className="px-1 py-6 text-body-m text-text-secondary">
                 No people match this filter.
