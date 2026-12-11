@@ -6,12 +6,19 @@ import type {
   ScopePrio,
   ScopeTshirtSize,
 } from "@/lib/scopeTypes";
+import {
+  isTranslationLang,
+  type TranslationLang,
+} from "@/lib/translationLang";
 
 export type ScopeCatalogListItem = {
   id: string;
   key: string;
   name: string;
   description: string;
+  source_locale: TranslationLang;
+  /** Source locale plus any persisted translations. */
+  available_locales: TranslationLang[];
   is_active: boolean;
   component_count: number;
   feature_count: number;
@@ -57,7 +64,7 @@ export type ScopePriceList = {
 
 export async function listScopeCatalogs(): Promise<ScopeCatalogListItem[]> {
   const { rows } = await cloudSqlPool.query(
-    `SELECT c.id, c.key, c.name, c.description, c.is_active,
+    `SELECT c.id, c.key, c.name, c.description, c.is_active, c.source_locale,
             COUNT(DISTINCT comp.id)::int AS component_count,
             COUNT(DISTINCT f.id)::int AS feature_count
      FROM scope_catalogs c
@@ -68,15 +75,53 @@ export async function listScopeCatalogs(): Promise<ScopeCatalogListItem[]> {
      GROUP BY c.id
      ORDER BY c.name ASC`
   );
-  return rows.map((row) => ({
-    id: String(row.id),
-    key: String(row.key),
-    name: String(row.name),
-    description: String(row.description ?? ""),
-    is_active: Boolean(row.is_active),
-    component_count: Number(row.component_count ?? 0),
-    feature_count: Number(row.feature_count ?? 0),
-  }));
+
+  const { rows: localeRows } = await cloudSqlPool.query<{
+    catalog_id: string;
+    locale: string;
+  }>(
+    `SELECT c.catalog_id, ct.locale
+     FROM scope_component_translations ct
+     JOIN scope_components c ON c.id = ct.component_id
+     WHERE c.session_id IS NULL
+     UNION
+     SELECT c.catalog_id, ft.locale
+     FROM scope_feature_translations ft
+     JOIN scope_features f ON f.id = ft.feature_id
+     JOIN scope_components c ON c.id = f.component_id
+     WHERE f.session_id IS NULL
+       AND c.session_id IS NULL`
+  );
+  const translatedByCatalog = new Map<string, Set<TranslationLang>>();
+  for (const row of localeRows) {
+    if (!isTranslationLang(row.locale)) continue;
+    const id = String(row.catalog_id);
+    const set = translatedByCatalog.get(id) ?? new Set();
+    set.add(row.locale);
+    translatedByCatalog.set(id, set);
+  }
+
+  const order: TranslationLang[] = ["en", "sv", "pl"];
+  return rows.map((row) => {
+    const source = isTranslationLang(String(row.source_locale))
+      ? (row.source_locale as TranslationLang)
+      : "en";
+    const set = new Set<TranslationLang>([
+      source,
+      ...(translatedByCatalog.get(String(row.id)) ?? []),
+    ]);
+    return {
+      id: String(row.id),
+      key: String(row.key),
+      name: String(row.name),
+      description: String(row.description ?? ""),
+      source_locale: source,
+      available_locales: order.filter((l) => set.has(l)),
+      is_active: Boolean(row.is_active),
+      component_count: Number(row.component_count ?? 0),
+      feature_count: Number(row.feature_count ?? 0),
+    };
+  });
 }
 
 export async function getScopeCatalogTree(
@@ -86,16 +131,47 @@ export async function getScopeCatalogTree(
   key: string;
   name: string;
   description: string;
+  source_locale: TranslationLang;
+  available_locales: TranslationLang[];
   components: ScopeCatalogComponent[];
 } | null> {
   const { rows: catalogs } = await cloudSqlPool.query(
-    `SELECT id, key, name, description
+    `SELECT id, key, name, description, source_locale
      FROM scope_catalogs
      WHERE id = $1`,
     [catalogId]
   );
   const catalog = catalogs[0];
   if (!catalog) return null;
+
+  const sourceLocale = isTranslationLang(String(catalog.source_locale))
+    ? (catalog.source_locale as TranslationLang)
+    : "en";
+  const { rows: translatedLocales } = await cloudSqlPool.query<{
+    locale: string;
+  }>(
+    `SELECT DISTINCT locale FROM (
+       SELECT ct.locale
+       FROM scope_component_translations ct
+       JOIN scope_components c ON c.id = ct.component_id
+       WHERE c.catalog_id = $1 AND c.session_id IS NULL
+       UNION
+       SELECT ft.locale
+       FROM scope_feature_translations ft
+       JOIN scope_features f ON f.id = ft.feature_id
+       JOIN scope_components c ON c.id = f.component_id
+       WHERE c.catalog_id = $1
+         AND f.session_id IS NULL
+         AND c.session_id IS NULL
+     ) x`,
+    [catalogId]
+  );
+  const localeSet = new Set<TranslationLang>([sourceLocale]);
+  for (const row of translatedLocales) {
+    if (isTranslationLang(row.locale)) localeSet.add(row.locale);
+  }
+  const localeOrder: TranslationLang[] = ["en", "sv", "pl"];
+  const availableLocales = localeOrder.filter((l) => localeSet.has(l));
 
   const { rows: components } = await cloudSqlPool.query(
     `SELECT id, name, sort_order
@@ -146,6 +222,8 @@ export async function getScopeCatalogTree(
     key: String(catalog.key),
     name: String(catalog.name),
     description: String(catalog.description ?? ""),
+    source_locale: sourceLocale,
+    available_locales: availableLocales,
     components: components.map((row) => {
       const id = String(row.id);
       return {
@@ -173,10 +251,15 @@ export async function createScopeCatalog(input: {
   name: string;
   description?: string;
   key?: string;
+  sourceLocale?: TranslationLang;
 }): Promise<string> {
   const name = input.name.trim();
   if (!name) throw new Error("Catalog name is required");
   const description = (input.description ?? "").trim();
+  const sourceLocale =
+    input.sourceLocale && isTranslationLang(input.sourceLocale)
+      ? input.sourceLocale
+      : "en";
   let key = (input.key ?? slugifyCatalogKey(name)).trim().toLowerCase();
   if (!key) key = "catalog";
 
@@ -185,10 +268,10 @@ export async function createScopeCatalog(input: {
     const candidate = attempt === 0 ? key : `${key}_${attempt + 1}`;
     try {
       const { rows } = await cloudSqlPool.query<{ id: string }>(
-        `INSERT INTO scope_catalogs (key, name, description, is_active)
-         VALUES ($1, $2, $3, true)
+        `INSERT INTO scope_catalogs (key, name, description, is_active, source_locale)
+         VALUES ($1, $2, $3, true, $4)
          RETURNING id`,
-        [candidate, name, description]
+        [candidate, name, description, sourceLocale]
       );
       const id = rows[0]?.id;
       if (!id) throw new Error("Failed to create catalog");

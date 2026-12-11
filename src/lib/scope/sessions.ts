@@ -10,6 +10,10 @@ import {
   type ScopeSessionStatus,
   type ScopeTshirtSize,
 } from "@/lib/scopeTypes";
+import {
+  isTranslationLang,
+  type TranslationLang,
+} from "@/lib/translationLang";
 
 export type ScopeSessionListItem = {
   id: string;
@@ -17,6 +21,7 @@ export type ScopeSessionListItem = {
   prospect_name: string;
   estimate_mode: ScopeEstimateMode;
   status: ScopeSessionStatus;
+  locale: TranslationLang;
   hubspot_deal_url: string;
   catalog_name: string;
   updated_at: string;
@@ -32,6 +37,7 @@ export type ScopeSessionDetail = {
   hubspot_deal_url: string;
   hubspot_deal_id: string;
   status: ScopeSessionStatus;
+  locale: TranslationLang;
   catalog_id: string;
   catalog_name: string;
   price_list_id: string | null;
@@ -70,7 +76,7 @@ export type ScopeDecisionRow = {
 export async function listScopeSessions(): Promise<ScopeSessionListItem[]> {
   const { rows } = await cloudSqlPool.query(
     `SELECT s.id, s.title, s.prospect_name, s.estimate_mode, s.status,
-            s.hubspot_deal_url, s.updated_at, s.work_project_id,
+            s.locale, s.hubspot_deal_url, s.updated_at, s.work_project_id,
             c.name AS catalog_name
      FROM scope_sessions s
      JOIN scope_catalogs c ON c.id = s.catalog_id
@@ -84,6 +90,9 @@ export async function listScopeSessions(): Promise<ScopeSessionListItem[]> {
     prospect_name: String(row.prospect_name ?? ""),
     estimate_mode: row.estimate_mode as ScopeEstimateMode,
     status: row.status as ScopeSessionStatus,
+    locale: isTranslationLang(String(row.locale))
+      ? (row.locale as TranslationLang)
+      : "en",
     hubspot_deal_url: String(row.hubspot_deal_url ?? ""),
     catalog_name: String(row.catalog_name),
     updated_at: new Date(String(row.updated_at)).toISOString(),
@@ -112,6 +121,9 @@ export async function getScopeSession(
     hubspot_deal_url: String(row.hubspot_deal_url ?? ""),
     hubspot_deal_id: String(row.hubspot_deal_id ?? ""),
     status: row.status as ScopeSessionStatus,
+    locale: isTranslationLang(String(row.locale))
+      ? (row.locale as TranslationLang)
+      : "en",
     catalog_id: String(row.catalog_id),
     catalog_name: String(row.catalog_name),
     price_list_id: row.price_list_id ? String(row.price_list_id) : null,
@@ -130,19 +142,33 @@ export async function listScopeSessionDecisions(
     `SELECT d.id AS decision_id, d.feature_id, d.prio,
             d.hours_pm, d.hours_spec, d.hours_ux, d.hours_be, d.hours_fe,
             d.tshirt_size, d.note, d.open_question, d.display_name,
-            f.component_id, f.kind, f.name AS catalog_name, f.description,
-            f.coach_prompt, f.sort_order AS feature_sort,
+            f.component_id, f.kind, f.name AS catalog_name,
+            COALESCE(NULLIF(BTRIM(ft.description), ''), f.description) AS description,
+            COALESCE(NULLIF(BTRIM(ft.coach_prompt), ''), f.coach_prompt) AS coach_prompt,
+            f.sort_order AS feature_sort,
             (f.session_id IS NOT NULL) AS is_session_feature,
-            c.name AS component_name, c.sort_order AS component_sort
+            COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS component_name,
+            c.sort_order AS component_sort,
+            COALESCE(NULLIF(BTRIM(ft.name), ''), f.name) AS localized_name
      FROM scope_session_decisions d
+     JOIN scope_sessions s ON s.id = d.session_id
      JOIN scope_features f ON f.id = d.feature_id
      JOIN scope_components c ON c.id = f.component_id
+     LEFT JOIN scope_feature_translations ft
+       ON ft.feature_id = f.id AND ft.locale = s.locale
+     LEFT JOIN scope_component_translations ct
+       ON ct.component_id = c.id AND ct.locale = s.locale
      WHERE d.session_id = $1
      ORDER BY c.sort_order ASC, f.sort_order ASC,
-              COALESCE(NULLIF(BTRIM(d.display_name), ''), f.name) ASC`,
+              COALESCE(
+                NULLIF(BTRIM(d.display_name), ''),
+                NULLIF(BTRIM(ft.name), ''),
+                f.name
+              ) ASC`,
     [sessionId]
   );
   return rows.map((row) => {
+    const localizedName = String(row.localized_name ?? row.catalog_name);
     const catalogName = String(row.catalog_name);
     const displayName = String(row.display_name ?? "").trim();
     return {
@@ -153,7 +179,7 @@ export async function listScopeSessionDecisions(
       component_sort: Number(row.component_sort ?? 0),
       feature_sort: Number(row.feature_sort ?? 0),
       kind: String(row.kind),
-      name: displayName || catalogName,
+      name: displayName || localizedName,
       catalog_name: catalogName,
       description: String(row.description ?? ""),
       coach_prompt: String(row.coach_prompt ?? ""),
@@ -176,6 +202,7 @@ export async function createScopeSession(input: {
   title: string;
   prospectName: string;
   estimateMode: ScopeEstimateMode;
+  locale?: TranslationLang;
   hubspotDealUrl?: string;
   createdByAppUserId: string;
   riskPercent?: number;
@@ -187,12 +214,14 @@ export async function createScopeSession(input: {
        LIMIT 1`
     );
     const priceListId = price[0]?.id ?? null;
+    const locale =
+      input.locale && isTranslationLang(input.locale) ? input.locale : "en";
 
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO scope_sessions (
          catalog_id, price_list_id, title, prospect_name, estimate_mode,
-         risk_percent, hubspot_deal_url, status, created_by_app_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'in_workshop', $8)
+         risk_percent, hubspot_deal_url, status, created_by_app_user_id, locale
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'in_workshop', $8, $9)
        RETURNING id`,
       [
         input.catalogId,
@@ -203,6 +232,7 @@ export async function createScopeSession(input: {
         input.riskPercent ?? 20,
         (input.hubspotDealUrl ?? "").trim(),
         input.createdByAppUserId,
+        locale,
       ]
     );
     const sessionId = rows[0]?.id;
@@ -313,10 +343,14 @@ export async function listScopeSessionComponents(
   sessionId: string
 ): Promise<ScopeSessionComponent[]> {
   const { rows } = await cloudSqlPool.query(
-    `SELECT c.id, c.name, c.sort_order,
+    `SELECT c.id,
+            COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) AS name,
+            c.sort_order,
             (c.session_id IS NOT NULL) AS is_session_component
      FROM scope_components c
      JOIN scope_sessions s ON s.catalog_id = c.catalog_id
+     LEFT JOIN scope_component_translations ct
+       ON ct.component_id = c.id AND ct.locale = s.locale
      WHERE s.id = $1
        AND (c.session_id IS NULL OR c.session_id = $1)
        AND (
@@ -329,7 +363,8 @@ export async function listScopeSessionComponents(
              AND f.component_id = c.id
          )
        )
-     ORDER BY c.sort_order ASC, c.name ASC`,
+     ORDER BY c.sort_order ASC,
+              COALESCE(NULLIF(BTRIM(ct.name), ''), c.name) ASC`,
     [sessionId]
   );
   return rows.map((row) => ({

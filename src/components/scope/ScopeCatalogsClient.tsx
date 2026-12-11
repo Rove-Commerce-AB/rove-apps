@@ -5,6 +5,11 @@ import { useState, useTransition } from "react";
 import { createScopeCatalogAction } from "@/app/(app)/scope/actions";
 import { Button, Panel } from "@/components/ui";
 import type { ScopeCatalogListItem } from "@/lib/scope/catalogs";
+import {
+  TRANSLATION_LANG_LABELS,
+  TRANSLATION_LANGS,
+  type TranslationLang,
+} from "@/lib/translationLang";
 import { ROUTES, scopeCatalogHref } from "@/lib/routes";
 
 type Props = { catalogs: ScopeCatalogListItem[] };
@@ -12,12 +17,16 @@ type Props = { catalogs: ScopeCatalogListItem[] };
 const ghostInput =
   "w-full rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] text-text-primary outline-none transition-colors placeholder:text-text-tertiary hover:bg-surface-subtle focus:border-border-subtle focus:bg-surface-default";
 
+const ghostSelect =
+  "rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[13px] text-text-secondary outline-none transition-colors hover:bg-surface-subtle focus:border-border-subtle focus:bg-surface-default focus:text-text-primary";
+
 export function ScopeCatalogsClient({ catalogs }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [showNew, setShowNew] = useState(catalogs.length === 0);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [sourceLocale, setSourceLocale] = useState<TranslationLang>("en");
   const [error, setError] = useState<string | null>(null);
 
   async function onCreate() {
@@ -31,6 +40,7 @@ export function ScopeCatalogsClient({ catalogs }: Props) {
       const { id } = await createScopeCatalogAction({
         name: trimmed,
         description: description.trim() || undefined,
+        sourceLocale,
       });
       startTransition(() => router.push(scopeCatalogHref(id)));
     } catch (e) {
@@ -85,6 +95,22 @@ export function ScopeCatalogsClient({ catalogs }: Props) {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Description (optional)"
             />
+            <div className="flex flex-wrap items-center gap-1 px-0.5">
+              <span className="text-[12px] text-text-tertiary">Language</span>
+              <select
+                className={ghostSelect}
+                value={sourceLocale}
+                onChange={(e) =>
+                  setSourceLocale(e.target.value as TranslationLang)
+                }
+              >
+                {TRANSLATION_LANGS.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {TRANSLATION_LANG_LABELS[lang]}
+                  </option>
+                ))}
+              </select>
+            </div>
             {error ? (
               <p className="px-1.5 text-[13px] text-danger">{error}</p>
             ) : null}
@@ -123,6 +149,9 @@ export function ScopeCatalogsClient({ catalogs }: Props) {
                         c.key,
                         `${c.component_count} components`,
                         `${c.feature_count} ${c.feature_count === 1 ? "issue" : "issues"}`,
+                        c.available_locales
+                          .map((l) => TRANSLATION_LANG_LABELS[l])
+                          .join("/"),
                         c.is_active ? "Active" : "Inactive",
                         c.description || null,
                       ]

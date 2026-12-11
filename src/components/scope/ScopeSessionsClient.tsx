@@ -1,16 +1,19 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { createScopeSessionAction } from "@/app/(app)/scope/actions";
 import { Button, Panel } from "@/components/ui";
 import type { ScopeCatalogListItem } from "@/lib/scope/catalogs";
 import type { ScopeSessionListItem } from "@/lib/scope/sessions";
 import {
-  SCOPE_MODE_LABELS,
   SCOPE_STATUS_LABELS,
   type ScopeEstimateMode,
 } from "@/lib/scopeTypes";
+import {
+  TRANSLATION_LANG_LABELS,
+  type TranslationLang,
+} from "@/lib/translationLang";
 import { ROUTES, scopeSessionHref } from "@/lib/routes";
 
 type Props = {
@@ -32,9 +35,28 @@ export function ScopeSessionsClient({ sessions, catalogs }: Props) {
   const [catalogId, setCatalogId] = useState(catalogs[0]?.id ?? "");
   const [estimateMode, setEstimateMode] =
     useState<ScopeEstimateMode>("tshirt");
+  const selectedCatalog = useMemo(
+    () => catalogs.find((c) => c.id === catalogId) ?? catalogs[0] ?? null,
+    [catalogs, catalogId]
+  );
+  const catalogLocales = selectedCatalog?.available_locales?.length
+    ? selectedCatalog.available_locales
+    : (["en"] as TranslationLang[]);
+  const [locale, setLocale] = useState<TranslationLang>(
+    catalogLocales[0] ?? "en"
+  );
   const [hubspotDealUrl, setHubspotDealUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(sessions.length === 0);
+
+  function onCatalogChange(nextId: string) {
+    setCatalogId(nextId);
+    const next = catalogs.find((c) => c.id === nextId);
+    const locales = next?.available_locales?.length
+      ? next.available_locales
+      : (["en"] as TranslationLang[]);
+    setLocale(locales.includes(locale) ? locale : locales[0] ?? "en");
+  }
 
   async function onCreate() {
     setError(null);
@@ -48,6 +70,7 @@ export function ScopeSessionsClient({ sessions, catalogs }: Props) {
         title: title.trim() || `${prospectName.trim() || "Prospect"} scope`,
         prospectName: prospectName.trim(),
         estimateMode,
+        locale,
         hubspotDealUrl: hubspotDealUrl.trim() || undefined,
       });
       startTransition(() => router.push(scopeSessionHref(result.id)));
@@ -104,7 +127,7 @@ export function ScopeSessionsClient({ sessions, catalogs }: Props) {
               <select
                 className={ghostSelect}
                 value={catalogId}
-                onChange={(e) => setCatalogId(e.target.value)}
+                onChange={(e) => onCatalogChange(e.target.value)}
               >
                 {catalogs.length === 0 ? (
                   <option value="">No catalogs</option>
@@ -115,6 +138,18 @@ export function ScopeSessionsClient({ sessions, catalogs }: Props) {
                     </option>
                   ))
                 )}
+              </select>
+              <span className="text-text-tertiary">·</span>
+              <select
+                className={ghostSelect}
+                value={locale}
+                onChange={(e) => setLocale(e.target.value as TranslationLang)}
+              >
+                {catalogLocales.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {TRANSLATION_LANG_LABELS[lang]}
+                  </option>
+                ))}
               </select>
               <span className="text-text-tertiary">·</span>
               <select
@@ -178,6 +213,7 @@ export function ScopeSessionsClient({ sessions, catalogs }: Props) {
                     <div className="mt-0.5 truncate text-[12px] text-text-tertiary">
                       {[
                         s.prospect_name || null,
+                        TRANSLATION_LANG_LABELS[s.locale],
                         s.estimate_mode === "tshirt" ? "Fixed price" : "Hours",
                         SCOPE_STATUS_LABELS[s.status],
                         s.catalog_name,

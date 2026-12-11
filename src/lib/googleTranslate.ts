@@ -162,3 +162,42 @@ export async function googleTranslateText(input: {
     detectedSourceLanguage,
   };
 }
+
+/**
+ * Translate many independent plain strings (catalog fields).
+ * Empty inputs stay empty; order is preserved.
+ */
+export async function googleTranslateTexts(input: {
+  texts: string[];
+  targetLang: TranslationLang;
+}): Promise<string[]> {
+  const normalized = input.texts.map((t) =>
+    t.replace(/\r\n/g, "\n").trim()
+  );
+  const workIndexes: number[] = [];
+  const workContents: string[] = [];
+  for (let i = 0; i < normalized.length; i++) {
+    if (normalized[i]) {
+      workIndexes.push(i);
+      workContents.push(normalized[i]);
+    }
+  }
+  const out = [...normalized];
+  if (workContents.length === 0) return out;
+
+  for (let offset = 0; offset < workContents.length; offset += TRANSLATE_BATCH) {
+    const batch = workContents.slice(offset, offset + TRANSLATE_BATCH);
+    const { translations } = await translateContents({
+      contents: batch,
+      targetLang: input.targetLang,
+    });
+    for (let i = 0; i < translations.length; i++) {
+      const translated = translations[i].translatedText.trim();
+      if (!translated) {
+        throw new Error("Cloud Translation returned an empty result");
+      }
+      out[workIndexes[offset + i]] = translated;
+    }
+  }
+  return out;
+}

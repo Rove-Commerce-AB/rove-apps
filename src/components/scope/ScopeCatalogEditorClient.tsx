@@ -7,11 +7,12 @@ import {
   createScopeFeatureAction,
   deleteScopeComponentAction,
   deleteScopeFeatureAction,
+  translateScopeCatalogAction,
   updateScopeCatalogMetaAction,
   updateScopeComponentAction,
   updateScopeFeatureAction,
 } from "@/app/(app)/scope/actions";
-import { Panel } from "@/components/ui";
+import { Button, Panel } from "@/components/ui";
 import type {
   ScopeCatalogComponent,
   ScopeCatalogFeature,
@@ -23,6 +24,11 @@ import {
   type ScopePrio,
   type ScopeTshirtSize,
 } from "@/lib/scopeTypes";
+import {
+  TRANSLATION_LANG_LABELS,
+  TRANSLATION_LANGS,
+  type TranslationLang,
+} from "@/lib/translationLang";
 import { ROUTES } from "@/lib/routes";
 
 type CatalogMeta = {
@@ -30,6 +36,8 @@ type CatalogMeta = {
   key: string;
   name: string;
   description: string;
+  source_locale: TranslationLang;
+  available_locales: TranslationLang[];
 };
 
 type Props = {
@@ -57,12 +65,16 @@ export function ScopeCatalogEditorClient({
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [translating, startTranslate] = useTransition();
   const [components, setComponents] = useState(initialComponents);
   const [name, setName] = useState(catalog.name);
   const [description, setDescription] = useState(catalog.description);
   const [savedName, setSavedName] = useState(catalog.name);
   const [savedDescription, setSavedDescription] = useState(
     catalog.description
+  );
+  const [availableLocales, setAvailableLocales] = useState(
+    catalog.available_locales
   );
   const [componentId, setComponentId] = useState(
     initialComponents[0]?.id ?? ""
@@ -72,6 +84,11 @@ export function ScopeCatalogEditorClient({
   const [newFeatureName, setNewFeatureName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
+  const [translateFlash, setTranslateFlash] = useState<string | null>(null);
+
+  const translateTargets = TRANSLATION_LANGS.filter(
+    (lang) => lang !== catalog.source_locale
+  );
 
   const active = useMemo(
     () => components.find((c) => c.id === componentId) ?? null,
@@ -85,6 +102,32 @@ export function ScopeCatalogEditorClient({
   function flashSaved() {
     setSavedFlash(true);
     window.setTimeout(() => setSavedFlash(false), 1200);
+  }
+
+  function onTranslateCatalog(targetLang: TranslationLang) {
+    setError(null);
+    setTranslateFlash(null);
+    startTranslate(() => {
+      void translateScopeCatalogAction({
+        catalogId: catalog.id,
+        targetLang,
+      })
+        .then((result) => {
+          setAvailableLocales((prev) =>
+            prev.includes(targetLang) ? prev : [...prev, targetLang]
+          );
+          setTranslateFlash(
+            `Translated ${result.features} issues → ${TRANSLATION_LANG_LABELS[targetLang]}`
+          );
+          window.setTimeout(() => setTranslateFlash(null), 4000);
+          refresh();
+        })
+        .catch((e) => {
+          setError(
+            e instanceof Error ? e.message : "Could not translate catalog"
+          );
+        });
+    });
   }
 
   async function saveCatalogMeta(patch: {
@@ -313,13 +356,35 @@ export function ScopeCatalogEditorClient({
             }}
           />
           <p className="mt-1 px-1.5 text-[11px] text-text-tertiary">
-            key {catalog.key} · changes apply to new workshops
+            key {catalog.key} · source{" "}
+            {TRANSLATION_LANG_LABELS[catalog.source_locale]} · locales{" "}
+            {availableLocales
+              .map((l) => TRANSLATION_LANG_LABELS[l])
+              .join(", ")}{" "}
+            · changes apply to new workshops
             {savedFlash ? (
               <span className="ml-2 text-status-success">Saved</span>
             ) : null}
+            {translateFlash ? (
+              <span className="ml-2 text-status-success">{translateFlash}</span>
+            ) : null}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 pt-1">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
+          {translateTargets.map((lang) => (
+            <Button
+              key={lang}
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={pending || translating}
+              onClick={() => onTranslateCatalog(lang)}
+            >
+              {translating
+                ? "Translating…"
+                : `Translate to ${TRANSLATION_LANG_LABELS[lang]}`}
+            </Button>
+          ))}
           <a
             href={ROUTES.scope}
             className="text-[13px] text-text-secondary hover:text-text-link"

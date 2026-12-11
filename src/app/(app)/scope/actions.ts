@@ -12,6 +12,7 @@ import {
   updateScopeComponent,
   updateScopeFeature,
 } from "@/lib/scope/catalogs";
+import { translateScopeCatalog } from "@/lib/scope/catalogTranslate";
 import {
   createScopeSession,
   createScopeSessionComponent,
@@ -32,6 +33,10 @@ import type {
   ScopeTshirtSize,
 } from "@/lib/scopeTypes";
 import {
+  isTranslationLang,
+  type TranslationLang,
+} from "@/lib/translationLang";
+import {
   ROUTES,
   scopeCatalogHref,
   scopeSessionHref,
@@ -49,6 +54,7 @@ export async function createScopeSessionAction(input: {
   title: string;
   prospectName: string;
   estimateMode: ScopeEstimateMode;
+  locale?: TranslationLang;
   hubspotDealUrl?: string;
 }) {
   const actor = await requireScopeActor();
@@ -172,11 +178,28 @@ export async function createWorkFromScopeAction(input: {
 export async function createScopeCatalogAction(input: {
   name: string;
   description?: string;
+  sourceLocale?: TranslationLang;
 }) {
   await requireScopeActor();
   const id = await createScopeCatalog(input);
   revalidateScope(undefined, id);
   return { id };
+}
+
+export async function translateScopeCatalogAction(input: {
+  catalogId: string;
+  targetLang: string;
+}) {
+  await requireScopeActor();
+  if (!isTranslationLang(input.targetLang)) {
+    throw new Error("Invalid target language");
+  }
+  const result = await translateScopeCatalog({
+    catalogId: input.catalogId,
+    targetLang: input.targetLang,
+  });
+  revalidateScope(undefined, input.catalogId);
+  return result;
 }
 
 export async function updateScopeCatalogMetaAction(input: {

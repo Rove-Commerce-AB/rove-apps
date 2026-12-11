@@ -19,6 +19,8 @@ export default async function ScopeCatalogEditPage({ params }: Props) {
         key: catalog.key,
         name: catalog.name,
         description: catalog.description,
+        source_locale: catalog.source_locale,
+        available_locales: catalog.available_locales,
       }}
       initialComponents={catalog.components}
     />

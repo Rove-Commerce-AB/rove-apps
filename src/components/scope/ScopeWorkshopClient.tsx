@@ -29,6 +29,7 @@ import {
   type ScopePrio,
   type ScopeTshirtSize,
 } from "@/lib/scopeTypes";
+import { TRANSLATION_LANG_LABELS } from "@/lib/translationLang";
 import { ROUTES, workProjectHref } from "@/lib/routes";
 
 type CustomerOption = { id: string; name: string };
@@ -353,6 +354,7 @@ export function ScopeWorkshopClient({
           <p className="mt-0.5 truncate text-[13px] text-text-tertiary">
             {[
               session.prospect_name || "Prospect",
+              TRANSLATION_LANG_LABELS[session.locale],
               session.estimate_mode === "tshirt" ? "Fixed price" : "Hours",
               session.catalog_name,
             ].join(" · ")}
