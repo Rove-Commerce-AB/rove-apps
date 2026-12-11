@@ -34,6 +34,7 @@ export type ScopeSessionDetail = {
   prospect_name: string;
   estimate_mode: ScopeEstimateMode;
   risk_percent: number;
+  pm_percent: number;
   hubspot_deal_url: string;
   hubspot_deal_id: string;
   status: ScopeSessionStatus;
@@ -118,6 +119,7 @@ export async function getScopeSession(
     prospect_name: String(row.prospect_name ?? ""),
     estimate_mode: row.estimate_mode as ScopeEstimateMode,
     risk_percent: Number(row.risk_percent ?? 0),
+    pm_percent: Number(row.pm_percent ?? 0),
     hubspot_deal_url: String(row.hubspot_deal_url ?? ""),
     hubspot_deal_id: String(row.hubspot_deal_id ?? ""),
     status: row.status as ScopeSessionStatus,
@@ -608,6 +610,7 @@ export async function updateScopeSessionMeta(input: {
   prospectName?: string;
   estimateMode?: ScopeEstimateMode;
   riskPercent?: number;
+  pmPercent?: number;
   hubspotDealUrl?: string;
   status?: ScopeSessionStatus;
   customerId?: string | null;
@@ -623,6 +626,7 @@ export async function updateScopeSessionMeta(input: {
     add("prospect_name", input.prospectName.trim());
   if (input.estimateMode !== undefined) add("estimate_mode", input.estimateMode);
   if (input.riskPercent !== undefined) add("risk_percent", input.riskPercent);
+  if (input.pmPercent !== undefined) add("pm_percent", input.pmPercent);
   if (input.hubspotDealUrl !== undefined)
     add("hubspot_deal_url", input.hubspotDealUrl.trim());
   if (input.status !== undefined) add("status", input.status);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CircleHelp, Info, StickyNote } from "lucide-react";
 import {
@@ -20,7 +20,10 @@ import type {
   ScopeSessionComponent,
   ScopeSessionDetail,
 } from "@/lib/scope/sessions";
-import { buildScopeSummary } from "@/lib/scope/summary";
+import {
+  buildScopeSummary,
+  DEFAULT_SUMMARY_PRIOS,
+} from "@/lib/scope/summary";
 import {
   SCOPE_PRIO_LABELS,
   SCOPE_PRIOS,
@@ -71,10 +74,20 @@ export function ScopeWorkshopClient({
   const [coachOpenId, setCoachOpenId] = useState<string | null>(null);
   const [notesOpenId, setNotesOpenId] = useState<string | null>(null);
   const [customerId, setCustomerId] = useState(session.customer_id ?? "");
+  const [pmPercent, setPmPercent] = useState(session.pm_percent ?? 0);
+  const [riskPercent, setRiskPercent] = useState(session.risk_percent ?? 0);
+  const [includedPrios, setIncludedPrios] = useState<ScopePrio[]>(
+    () => [...DEFAULT_SUMMARY_PRIOS]
+  );
   const [newFeatureName, setNewFeatureName] = useState("");
   const [newComponentName, setNewComponentName] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPmPercent(session.pm_percent ?? 0);
+    setRiskPercent(session.risk_percent ?? 0);
+  }, [session.pm_percent, session.risk_percent]);
 
   const components = useMemo(() => {
     const counts = new Map<string, { count: number; mustCount: number }>();
@@ -113,12 +126,47 @@ export function ScopeWorkshopClient({
     () =>
       buildScopeSummary({
         mode: session.estimate_mode,
-        riskPercent: session.risk_percent,
+        riskPercent,
+        pmPercent,
+        includedPrios,
         decisions,
         priceList,
       }),
-    [session.estimate_mode, session.risk_percent, decisions, priceList]
+    [
+      session.estimate_mode,
+      riskPercent,
+      pmPercent,
+      includedPrios,
+      decisions,
+      priceList,
+    ]
   );
+
+  function toggleSummaryPrio(prio: ScopePrio) {
+    setIncludedPrios((prev) => {
+      if (prev.includes(prio)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((p) => p !== prio);
+      }
+      return SCOPE_PRIOS.filter((p) => prev.includes(p) || p === prio);
+    });
+  }
+
+  async function saveSessionPercents(patch: {
+    pmPercent?: number;
+    riskPercent?: number;
+  }) {
+    setError(null);
+    try {
+      await updateScopeSessionMetaAction({
+        sessionId: session.id,
+        ...patch,
+      });
+      startTransition(() => router.refresh());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save");
+    }
+  }
 
   const priceBySize = useMemo(() => {
     const m = new Map<ScopeTshirtSize, number>();
@@ -822,38 +870,118 @@ export function ScopeWorkshopClient({
                   <p className="text-[15px] font-semibold tabular-nums text-text-primary">
                     {formatSek(summary.countedPrice)}
                   </p>
-                  <p className="text-[11px] text-text-tertiary">
-                    +{summary.riskPercent}% risk →{" "}
-                    {formatSek(summary.countedPriceWithRisk)}
-                  </p>
+                  {summary.pmPercent > 0 ? (
+                    <p className="text-[11px] text-text-tertiary">
+                      +{summary.pmPercent}% PM →{" "}
+                      {formatSek(summary.countedPriceWithPm)}
+                    </p>
+                  ) : null}
+                  {summary.riskPercent > 0 ? (
+                    <p className="text-[11px] text-text-tertiary">
+                      +{summary.riskPercent}% risk →{" "}
+                      {formatSek(summary.countedPriceWithRisk)}
+                    </p>
+                  ) : null}
                 </>
               ) : (
                 <>
                   <p className="text-[15px] font-semibold tabular-nums text-text-primary">
                     {summary.countedHours.toFixed(1)} h
                   </p>
-                  <p className="text-[11px] text-text-tertiary">
-                    +{summary.riskPercent}% risk →{" "}
-                    {summary.countedHoursWithRisk.toFixed(1)} h
-                  </p>
+                  {summary.pmPercent > 0 ? (
+                    <p className="text-[11px] text-text-tertiary">
+                      +{summary.pmPercent}% PM →{" "}
+                      {summary.countedHoursWithPm.toFixed(1)} h
+                    </p>
+                  ) : null}
+                  {summary.riskPercent > 0 ? (
+                    <p className="text-[11px] text-text-tertiary">
+                      +{summary.riskPercent}% risk →{" "}
+                      {summary.countedHoursWithRisk.toFixed(1)} h
+                    </p>
+                  ) : null}
                 </>
               )}
+              <div className="flex flex-wrap gap-3 text-[11px] text-text-tertiary">
+                <label className="flex items-center gap-1">
+                  PM
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    className={`${ghostSelect} w-12 text-right tabular-nums`}
+                    value={pmPercent}
+                    disabled={pending}
+                    aria-label="Project management percent"
+                    onChange={(e) => setPmPercent(Number(e.target.value))}
+                    onBlur={(e) => {
+                      const n = Number(e.target.value);
+                      if (Number.isNaN(n) || n < 0 || n > 100) {
+                        setPmPercent(session.pm_percent ?? 0);
+                        return;
+                      }
+                      if (n === (session.pm_percent ?? 0)) return;
+                      void saveSessionPercents({ pmPercent: n });
+                    }}
+                  />
+                  %
+                </label>
+                <label className="flex items-center gap-1">
+                  Risk
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    className={`${ghostSelect} w-12 text-right tabular-nums`}
+                    value={riskPercent}
+                    disabled={pending}
+                    aria-label="Risk percent"
+                    onChange={(e) => setRiskPercent(Number(e.target.value))}
+                    onBlur={(e) => {
+                      const n = Number(e.target.value);
+                      if (Number.isNaN(n) || n < 0 || n > 100) {
+                        setRiskPercent(session.risk_percent ?? 0);
+                        return;
+                      }
+                      if (n === (session.risk_percent ?? 0)) return;
+                      void saveSessionPercents({ riskPercent: n });
+                    }}
+                  />
+                  %
+                </label>
+              </div>
               <ul className="space-y-0.5 text-[12px] text-text-secondary">
-                {SCOPE_PRIOS.map((prio: ScopePrio) => (
-                  <li key={prio} className="flex justify-between gap-2">
-                    <span>
-                      {SCOPE_PRIO_LABELS[prio]}{" "}
-                      <span className="text-text-tertiary">
-                        ({summary.byPrio[prio].count})
-                      </span>
-                    </span>
-                    <span className="tabular-nums text-text-tertiary">
-                      {session.estimate_mode === "tshirt"
-                        ? formatSek(summary.byPrio[prio].price)
-                        : `${summary.byPrio[prio].hours.toFixed(0)} h`}
-                    </span>
-                  </li>
-                ))}
+                {SCOPE_PRIOS.map((prio: ScopePrio) => {
+                  const selected = includedPrios.includes(prio);
+                  return (
+                    <li key={prio}>
+                      <button
+                        type="button"
+                        className={`flex w-full justify-between gap-2 rounded px-1 py-0.5 text-left transition-colors hover:bg-surface-subtle ${
+                          selected
+                            ? "text-text-secondary"
+                            : "text-text-tertiary opacity-55"
+                        }`}
+                        aria-pressed={selected}
+                        onClick={() => toggleSummaryPrio(prio)}
+                      >
+                        <span>
+                          {SCOPE_PRIO_LABELS[prio]}{" "}
+                          <span className="text-text-tertiary">
+                            ({summary.byPrio[prio].count})
+                          </span>
+                        </span>
+                        <span className="tabular-nums text-text-tertiary">
+                          {session.estimate_mode === "tshirt"
+                            ? formatSek(summary.byPrio[prio].price)
+                            : `${summary.byPrio[prio].hours.toFixed(0)} h`}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
               {summary.byComponent.length > 0 ? (
                 <div className="border-t border-border-subtle pt-2">

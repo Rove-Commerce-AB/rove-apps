@@ -151,6 +151,7 @@ export async function updateScopeSessionMetaAction(input: {
   prospectName?: string;
   estimateMode?: ScopeEstimateMode;
   riskPercent?: number;
+  pmPercent?: number;
   hubspotDealUrl?: string;
   status?: ScopeSessionStatus;
   customerId?: string | null;
