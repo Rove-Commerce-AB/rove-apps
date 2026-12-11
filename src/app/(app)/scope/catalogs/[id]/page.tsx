@@ -18,7 +18,8 @@ export default async function ScopeCatalogEditPage({
   await requireScopeActor();
   const { id } = await params;
   const { lang } = await searchParams;
-  const editLocale = isTranslationLang(lang) ? lang : undefined;
+  const editLocale =
+    lang && isTranslationLang(lang) ? lang : undefined;
   const catalog = await getScopeCatalogTree(id, editLocale);
   if (!catalog) notFound();
   return (
